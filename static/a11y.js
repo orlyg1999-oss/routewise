@@ -1,6 +1,7 @@
 // Accessibility menu (תפריט נגישות), shown on every page.
 // Options: highlighted links, readable font, stop animations, reset, and a link to the
-// accessibility statement (also added at the bottom of every page). High contrast and large text are separate header toggles.
+// accessibility statement (also added at the bottom of every page).
+// High contrast and large text are separate header toggles.
 // Preferences are classes on <html>, saved per device in localStorage.
 (function () {
   const KEY = "routewise-a11y";
