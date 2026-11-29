@@ -4,8 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RouteWise · מנהל השומה</title>
+<link rel="stylesheet" href="a11y.css">
+<script src="a11y.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="style.css">
+<script src="common.js"></script>
 </head>
 <body>
 <a class="skip-link" href="#main">דלג לתוכן הראשי</a>
@@ -16,6 +19,10 @@
   <label class="field">סבב
     <select id="roundSelect"><option value="">— סבב חדש —</option></select>
   </label>
+  <div class="display-prefs" role="group" aria-label="הגדרות תצוגה">
+    <button type="button" data-pref="high-contrast" aria-pressed="false">ניגודיות גבוהה</button>
+    <button type="button" data-pref="large-text" aria-pressed="false">טקסט גדול</button>
+  </div>
 </header>
 <main id="main" tabindex="-1">
 
@@ -102,7 +109,6 @@
 </main>
 <div class="toast" id="toast"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="common.js"></script>
 <script src="manager.js"></script>
 </body>
 </html>
