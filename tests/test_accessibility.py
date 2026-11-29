@@ -22,9 +22,10 @@ def test_every_page_loads_menu_and_is_hebrew_rtl():
 
 
 def test_every_page_links_to_statement():
-    for page in ["index.html", "manager.html", "surveyor.html"]:
-        assert 'href="accessibility.html"' in read(page), page
-    assert 'href="accessibility.html"' in read("a11y.js")  # also inside the menu itself
+    # a11y.js (loaded on every page) adds the link to the menu and to a footer
+    js = read("a11y.js")
+    assert js.count('href="accessibility.html"') == 2
+    assert "a11y-foot" in js and "a11y-foot" in read("a11y.css")
 
 
 def test_each_menu_option_has_styles():

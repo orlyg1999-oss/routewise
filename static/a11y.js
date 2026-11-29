@@ -1,6 +1,6 @@
 // Accessibility menu (תפריט נגישות), shown on every page.
 // Options: highlighted links, readable font, stop animations, reset, and a link to the
-// accessibility statement. High contrast and large text are separate header toggles.
+// accessibility statement (also added at the bottom of every page). High contrast and large text are separate header toggles.
 // Preferences are classes on <html>, saved per device in localStorage.
 (function () {
   const KEY = "routewise-a11y";
@@ -42,6 +42,14 @@
         <a class="a11y-statement" href="accessibility.html">הצהרת נגישות</a>
       </div>`;
     document.body.appendChild(wrap);
+
+    // A link to the accessibility statement at the bottom of every page (except the statement itself).
+    if (!/accessibility\.html$/.test(location.pathname)) {
+      const foot = document.createElement("footer");
+      foot.className = "a11y-foot";
+      foot.innerHTML = '<a href="accessibility.html">הצהרת נגישות</a>';
+      document.body.insertBefore(foot, wrap);
+    }
 
     const btn = wrap.querySelector(".a11y-toggle");
     const panel = wrap.querySelector(".a11y-panel");
