@@ -13,6 +13,8 @@
   --bad: #b42318;
   --bad-bg: #fdecea;
   --info-bg: #eaf1fb;
+  --next: #e0731a;
+  --pending: #98a2b3;
   --radius: 10px;
 }
 * { box-sizing: border-box; }
@@ -93,7 +95,54 @@ tr.clickable:hover td { background: #f7f9fc; }
   box-shadow: 0 1px 4px rgba(0,0,0,.35);
 }
 .num-marker.done { background: var(--ok); }
-.num-marker.not_done { background: #98a2b3; }
-.num-marker.next { background: #e0731a; width: 34px !important; height: 34px !important; font-size: 15px; }
+.num-marker.not_done { background: var(--pending); }
+.num-marker.next { background: var(--next); width: 34px !important; height: 34px !important; font-size: 15px; }
 .start-marker { background: #1d2330; color: #fff; border-radius: 6px; padding: 2px 6px; font-size: 12px; white-space: nowrap; }
 a { color: var(--brand); }
+
+/* Display preferences (header toggles, saved per device in common.js). */
+.display-prefs { display: flex; gap: 6px; margin-inline-start: auto; }
+.display-prefs button { min-height: 40px; padding: 6px 10px; font-size: 14px; font-weight: 600; }
+.display-prefs button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--card); }
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+
+/* High contrast: darker text, solid borders, no faded rows. Ratios are >= 7:1 on white. */
+html.high-contrast {
+  --bg: #ffffff;
+  --ink: #000000;
+  --muted: #1d2330;
+  --line: #1d2330;
+  --brand: #0b3d91;
+  --ok: #0b5130;
+  --ok-bg: #ffffff;
+  --warn: #5c3a00;
+  --warn-bg: #ffffff;
+  --bad: #8a1010;
+  --bad-bg: #ffffff;
+  --info-bg: #ffffff;
+  --next: #9a3a00;
+  --pending: #3d4350;
+}
+html.high-contrast :focus-visible { outline: 4px solid #000; box-shadow: 0 0 0 6px #ffd400; }
+html.high-contrast .chip { border: 1px solid currentColor; }
+html.high-contrast .stop.done, html.high-contrast .stop.not_done { opacity: 1; }
+html.high-contrast .stop.done .a b, html.high-contrast .stop.not_done .a b { text-decoration: line-through; }
+html.high-contrast button:disabled { opacity: .65; }
+html.high-contrast .bar { background: #fff; border: 1px solid var(--ink); }
+html.high-contrast th, html.high-contrast .breakdown { background: #fff; }
+html.high-contrast a { text-decoration: underline; }
+
+/* Large text: about 25% bigger across both screens. */
+html.large-text body { font-size: 19px; }
+html.large-text .hint { font-size: 17px; }
+html.large-text label.field { font-size: 16px; }
+html.large-text table { font-size: 17px; }
+html.large-text th { font-size: 16px; }
+html.large-text .chip { font-size: 15px; }
+html.large-text .toast { font-size: 18px; }
+html.large-text .breakdown { font-size: 16.5px; }
+html.large-text header.top h1 { font-size: 24px; }
+html.large-text header.top .sub { font-size: 17px; }
+html.large-text section.card h2 { font-size: 21px; }
+html.large-text .stat b { font-size: 24px; }
+html.large-text .stat span { font-size: 15px; }

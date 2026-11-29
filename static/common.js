@@ -36,3 +36,29 @@ function osmLayer() {
 function numIcon(n, cls = "") {
   return L.divIcon({ className: "", html: `<div class="num-marker ${cls}">${n}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] });
 }
+
+// Display preferences (high contrast, large text). Saved per device and applied
+// to <html> as soon as this script loads, so it is included in <head>.
+const DISPLAY_PREFS = ["high-contrast", "large-text"];
+
+function getDisplayPref(name) {
+  try { return localStorage.getItem("rw-" + name) === "1"; } catch { return false; }
+}
+
+function setDisplayPref(name, on) {
+  try { localStorage.setItem("rw-" + name, on ? "1" : "0"); } catch {}
+  document.documentElement.classList.toggle(name, on);
+  document.querySelectorAll(`[data-pref="${name}"]`).forEach((b) => b.setAttribute("aria-pressed", String(on)));
+  // Leaflet caches the map size; let it re-measure after fonts change the layout.
+  window.dispatchEvent(new Event("resize"));
+}
+
+DISPLAY_PREFS.forEach((name) => document.documentElement.classList.toggle(name, getDisplayPref(name)));
+
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll("[data-pref]").forEach((btn) => {
+    const name = btn.dataset.pref;
+    btn.setAttribute("aria-pressed", String(getDisplayPref(name)));
+    btn.addEventListener("click", () => setDisplayPref(name, btn.getAttribute("aria-pressed") !== "true"));
+  });
+});
