@@ -159,6 +159,8 @@ async function act(action, pid, reason) {
     S.route = await api(`/api/routes/${S.route.id}/stops/${pid}`, { json: { action, reason } });
     S.showReasons = false;
     render();
+    // The pressed button was re-rendered away; keep keyboard focus on the next property's main action.
+    ($("nextCard").querySelector("button[data-act=done]") || $("tabList")).focus({ preventScroll: true });
     const msg = { done: "סומן כבוצע", not_done: "סומן כלא בוצע", skip: "הנכס הועבר לסוף הרשימה", undo: "הסימון בוטל" }[action];
     toast(msg);
   } catch (e) { toast(e.message, true); }
@@ -170,7 +172,11 @@ document.addEventListener("click", (e) => {
   const pid = +b.dataset.pid;
   switch (b.dataset.act) {
     case "done": return act("done", pid);
-    case "not": S.showReasons = !S.showReasons; return renderNext();
+    case "not":
+      S.showReasons = !S.showReasons;
+      renderNext();
+      // Move focus to the first reason, or back to "not done" when the reasons close.
+      return $("nextCard").querySelector(S.showReasons ? "button[data-act=reason]" : "button[data-act=not]")?.focus();
     case "reason": return act("not_done", pid, b.dataset.reason);
     case "skip": return act("skip", pid);
     case "undo": return act("undo", pid);

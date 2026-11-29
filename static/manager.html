@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<a class="skip-link" href="#main">דלג לתוכן הראשי</a>
 <header class="top">
   <h1><a href="index.html" style="text-decoration:none;color:inherit">Route<span>Wise</span></a></h1>
   <div class="sub">מנהל השומה</div>
@@ -16,7 +17,7 @@
     <select id="roundSelect"><option value="">— סבב חדש —</option></select>
   </label>
 </header>
-<main>
+<main id="main" tabindex="-1">
 
 <section class="card" id="secUpload">
   <h2><span class="num">1</span>סבב חדש: העלאת קובץ נכסים</h2>
@@ -92,7 +93,7 @@
   <p class="hint">מה בוצע, מה לא בוצע ולמה, עם חותמות זמן. הדוח מתעדכן בכל רענון.</p>
   <div class="row" style="margin-bottom:12px">
     <button id="refreshReportBtn">רענון</button>
-    <a id="csvLink" href="#"><button>הורדת CSV</button></a>
+    <a id="csvLink" class="button" href="#">הורדת CSV</a>
   </div>
   <div id="reportBody"></div>
 </section>

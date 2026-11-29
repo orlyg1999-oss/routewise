@@ -51,11 +51,12 @@
 </style>
 </head>
 <body>
+<a class="skip-link" href="#main">דלג לתוכן הראשי</a>
 <header class="top">
   <h1><a href="index.html" style="text-decoration:none;color:inherit">Route<span>Wise</span></a></h1>
   <div class="sub" id="whoami">סוקר שטח</div>
 </header>
-<div class="wrap">
+<main id="main" class="wrap" tabindex="-1">
   <div id="pickView" class="hidden"></div>
 
   <div id="routeView" class="hidden">
@@ -69,7 +70,7 @@
     <div id="mapPane" class="hidden"><div id="map"></div></div>
     <p class="hint" style="margin-top:14px" id="startNote"></p>
   </div>
-</div>
+</main>
 <div class="toast" id="toast"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="common.js"></script>
