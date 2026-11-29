@@ -146,3 +146,27 @@ html.large-text header.top .sub { font-size: 17px; }
 html.large-text section.card h2 { font-size: 21px; }
 html.large-text .stat b { font-size: 24px; }
 html.large-text .stat span { font-size: 15px; }
+
+/* ---------- keyboard accessibility (IS 5568 / WCAG 2.4.1, 2.4.7) ---------- */
+/* Visible focus for keyboard users only; mouse clicks don't show the ring. */
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, tr:focus-visible {
+  outline: 3px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 5px #fff;
+}
+tr.clickable:focus-visible td { background: #eaf1fb; }
+/* Target of the skip link: focusable from script, but no ring when jumped to. */
+main:focus { outline: none; }
+
+/* "Skip to main content": first Tab stop on every page, hidden until focused. */
+.skip-link {
+  position: absolute; top: -100px; right: 12px; z-index: 10000;
+  background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 8px; font-weight: 700; text-decoration: none;
+}
+.skip-link:focus { top: 12px; }
+
+/* A link that looks like a button (instead of nesting <button> inside <a>). */
+a.button {
+  display: inline-block; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px;
+  padding: 8px 14px; text-decoration: none;
+}
+a.button:hover { border-color: #c5cad3; }

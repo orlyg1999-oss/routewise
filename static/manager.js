@@ -163,7 +163,7 @@ function renderRanking() {
     return;
   }
   $("rankBody").innerHTML = rows.map((p) => `
-    <tr class="clickable" data-id="${p.id}">
+    <tr class="clickable" data-id="${p.id}" tabindex="0" aria-expanded="${state.openRow === p.id}">
       <td>${p.rank}</td>
       <td>${esc(p.address)}<div class="bar" style="margin-top:4px"><i style="width:${(100 * (p.score || 0)) / maxScore}%"></i></div></td>
       <td>${esc(p.neighborhood)}</td>
@@ -192,14 +192,27 @@ function breakdownHtml(p) {
     <div class="formula">סיכוי <b>${pct(p.prob)}</b> × סכום <b>${money(p.amount)}</b> = הכנסה צפויה <b>${money(p.score)}</b> · מקום <b>${p.rank}</b> בסבב</div>`;
 }
 
-$("rankBody").addEventListener("click", (e) => {
-  const tr = e.target.closest("tr[data-id]");
-  if (!tr) return;
+function toggleRow(tr) {
   const id = +tr.dataset.id;
   state.openRow = state.openRow === id ? null : id;
   renderRanking();
+  // The rows are re-rendered, so put keyboard focus back on the same property.
+  document.querySelector(`#rankBody tr[data-id="${id}"]`)?.focus({ preventScroll: true });
   const p = state.ranking.find((x) => x.id === id);
   if (p && state.openRow) state.map.setView([p.lat, p.lon], 16);
+}
+
+$("rankBody").addEventListener("click", (e) => {
+  const tr = e.target.closest("tr[data-id]");
+  if (tr) toggleRow(tr);
+});
+
+// Rows open with Enter / Space too, like a button (keyboard users can't click).
+$("rankBody").addEventListener("keydown", (e) => {
+  const tr = e.target.closest("tr[data-id]");
+  if (!tr || e.target !== tr || (e.key !== "Enter" && e.key !== " ")) return;
+  e.preventDefault();
+  toggleRow(tr);
 });
 
 function renderRankMap() {
