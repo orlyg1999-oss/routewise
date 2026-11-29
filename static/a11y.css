@@ -1,0 +1,43 @@
+/* Accessibility menu (תפריט נגישות) and the modes it turns on. Loaded by every page. */
+
+.a11y-foot { max-width: 1180px; margin: 0 auto; padding: 8px 16px 90px; font-size: 13.5px; }
+
+.a11y-wrap { position: fixed; bottom: 16px; right: 16px; z-index: 9998; }
+.a11y-wrap :focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+.a11y-toggle {
+  background: var(--ink); color: #fff; border-color: var(--ink); border-radius: 999px; font-weight: 700;
+  padding: 10px 16px; box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+}
+.a11y-panel {
+  position: absolute; bottom: 54px; right: 0; width: 240px; max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 90px); overflow: auto;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .2); display: flex; flex-direction: column; gap: 8px;
+}
+.a11y-panel[hidden] { display: none; }
+.a11y-head { display: flex; justify-content: space-between; align-items: center; }
+.a11y-head h2 { font-size: 16px; margin: 0; }
+.a11y-close { padding: 4px 10px; }
+.a11y-opt { text-align: right; min-height: 44px; }
+.a11y-opt[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+.a11y-opt[aria-pressed="true"]::before { content: "✓ "; }
+.a11y-reset { color: var(--bad); }
+.a11y-statement { text-align: center; padding: 4px; }
+
+/* highlighted links */
+html.a11y-links a { text-decoration: underline !important; text-underline-offset: 3px; font-weight: 700; }
+html.a11y-links a:not(.btn):not(.btn-nav):not(.a11y-statement) { background: #fff3a0; color: #000 !important; }
+
+/* readable font */
+html.a11y-readable body, html.a11y-readable button, html.a11y-readable input, html.a11y-readable select {
+  font-family: Arial, "Helvetica Neue", sans-serif; letter-spacing: .02em; word-spacing: .12em;
+}
+html.a11y-readable body { line-height: 1.75; }
+
+/* stop animations (also follows the system "reduce motion" setting) */
+html.a11y-nomotion *, html.a11y-nomotion *::before, html.a11y-nomotion *::after {
+  animation: none !important; transition: none !important; scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
