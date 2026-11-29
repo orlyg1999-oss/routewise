@@ -11,7 +11,7 @@ async function init() {
   if (sid) return pickRoute(+sid);
   const people = await api("/api/surveyors");
   show("pickView");
-  $("pickView").innerHTML = `<h2 style="font-size:18px">מי את/ה?</h2><div class="pick-list">` +
+  $("pickView").innerHTML = `<h2 style="font-size: calc(18px * var(--fs, 1))">מי את/ה?</h2><div class="pick-list">` +
     people.map((p) => `<button data-sid="${p.id}">${esc(p.name)}</button>`).join("") + "</div>";
   $("pickView").onclick = (e) => {
     const b = e.target.closest("button[data-sid]");
@@ -28,11 +28,11 @@ async function pickRoute(sid) {
   $("whoami").textContent = surveyor.name;
   show("pickView");
   if (!routes.length) {
-    $("pickView").innerHTML = `<p class="hint" style="font-size:16px">עדיין לא נשלח אליך מסלול. המסלול יופיע כאן אחרי שמנהל השומה יאשר את הסבב.</p>
+    $("pickView").innerHTML = `<p class="hint" style="font-size: calc(16px * var(--fs, 1))">עדיין לא נשלח אליך מסלול. המסלול יופיע כאן אחרי שמנהל השומה יאשר את הסבב.</p>
       <button onclick="location.reload()">רענון</button>`;
     return;
   }
-  $("pickView").innerHTML = `<h2 style="font-size:18px">המסלולים שלך</h2><div class="pick-list">` +
+  $("pickView").innerHTML = `<h2 style="font-size: calc(18px * var(--fs, 1))">המסלולים שלך</h2><div class="pick-list">` +
     routes.map((r) => `<button data-rid="${r.id}"><b>${esc(r.neighborhood)}</b> · ${esc(r.round_name)}
       <span class="hint">${r.built_at ? `· נותרו ${r.pending}` : "· חדש"}</span></button>`).join("") + "</div>";
   $("pickView").onclick = (e) => {
