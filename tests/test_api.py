@@ -3,6 +3,8 @@ import os
 import tempfile
 
 os.environ["ROUTEWISE_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
+# Never touch the real database from .env: SQLite by default, or a throwaway Postgres via TEST_DATABASE_URL.
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "")
 
 from fastapi.testclient import TestClient  # noqa: E402
 

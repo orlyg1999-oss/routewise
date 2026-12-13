@@ -1,6 +1,6 @@
 """Address -> (lat, lon). Used only when the uploaded file lacks coordinates.
 
-Uses OpenStreetMap Nominatim (max 1 request/second, results cached in SQLite).
+Uses OpenStreetMap Nominatim (max 1 request/second, results cached in the `geocache` table).
 """
 import time
 
@@ -31,6 +31,7 @@ def geocode(address: str) -> tuple[float, float] | None:
     except Exception:
         return None  # network problem: do not cache, report as failed
     with get_conn() as conn:
-        conn.execute("INSERT OR REPLACE INTO geocache(address, lat, lon) VALUES (?, ?, ?)",
+        conn.execute("INSERT INTO geocache(address, lat, lon) VALUES (?, ?, ?) "
+                     "ON CONFLICT(address) DO UPDATE SET lat = excluded.lat, lon = excluded.lon",
                      (address, loc[0] if loc else None, loc[1] if loc else None))
     return loc

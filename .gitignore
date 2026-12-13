@@ -3,4 +3,5 @@ __pycache__/
 *.pyc
 .venv/
 routewise.db
+.env
 .pytest_cache/

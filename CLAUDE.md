@@ -11,7 +11,9 @@ Two users: the assessment manager (מנהל השומה), who uploads properties,
 - Deferred to the next phase, so don't build unless asked: real-time dashboard, offline mode, rerouting from the current location, auth, the AI weights assistant, municipal GIS/system integration, printable export.
 
 ## Stack
-- Python 3.13, FastAPI, stdlib `sqlite3` (`routewise.db`, git-ignored), openpyxl.
+- Python 3.13, FastAPI, openpyxl.
+- Storage (`app/db.py`): Postgres on Neon when `DATABASE_URL` is set (env or git-ignored `.env`, see `.env.example`; driver `psycopg`), otherwise stdlib `sqlite3` (`routewise.db`, git-ignored). App code writes SQLite-style SQL with `?` placeholders; `_PgConn` translates it, so keep queries portable (no `INSERT OR REPLACE`, use `ON CONFLICT`). Tests use SQLite unless `TEST_DATABASE_URL` is set. `DB_TRANSPORT=https` switches to Neon's SQL-over-HTTPS endpoint (`_HttpConn`, port 443) for networks that block port 5432; there each `execute` autocommits, so a failed request is not rolled back.
+- Neon: project `autumn-feather-68800660` (WEBBI), branch `production` = `br-crimson-math-bgttv5s4`. `neonctl` (via `npx`) is signed in on this machine.
 - Frontend: plain HTML/JS in `static/`, Hebrew RTL, Leaflet 1.9.4 from cdnjs with OSM tiles. No Node and no build step.
 - Geocoding: lat/lon from the file; otherwise OSM Nominatim (1 req/s, cached in the `geocache` table).
 

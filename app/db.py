@@ -1,10 +1,41 @@
-"""SQLite storage. Plain sqlite3 keeps the stack small; JSON columns hold flexible data."""
+"""Storage: Postgres (e.g. Neon) when DATABASE_URL is set, otherwise a local SQLite file.
+
+The rest of the app writes sqlite-style SQL (`?` placeholders) against `get_conn()`.
+For Postgres, `_PgConn` translates placeholders, adds `RETURNING id` so `cursor.lastrowid`
+keeps working, and returns rows that allow both `row["col"]` and `row[0]`.
+JSON columns hold flexible data as text in both engines.
+"""
 import json
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 
-DB_PATH = os.environ.get("ROUTEWISE_DB", os.path.join(os.path.dirname(os.path.dirname(__file__)), "routewise.db"))
+ROOT = os.path.dirname(os.path.dirname(__file__))
+
+
+def _load_dotenv(path: str = os.path.join(ROOT, ".env")) -> None:
+    """Read KEY=VALUE lines from .env without overriding variables already set."""
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+
+
+_load_dotenv()
+
+DB_PATH = os.environ.get("ROUTEWISE_DB", os.path.join(ROOT, "routewise.db"))
+
+
+def database_url() -> str:
+    """The Postgres connection string, or "" to use SQLite."""
+    return os.environ.get("DATABASE_URL", "").strip()
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS rounds (
@@ -71,10 +102,201 @@ CREATE TABLE IF NOT EXISTS geocache (
 );
 """
 
+# Tables whose `id` is generated, so an INSERT into them should report the new id.
+_ID_TABLES = {"rounds", "properties", "surveyors", "routes", "visit_events"}
+
+
+def _pg_schema(schema: str) -> str:
+    """Translate the SQLite schema to Postgres types."""
+    s = schema.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
+    return re.sub(r"\bREAL\b", "DOUBLE PRECISION", s)  # Postgres REAL is 4-byte; keep lat/lon precision
+
+
 DEFAULT_SURVEYORS = ["דנה כהן", "יוסי לוי", "מיכל אברהם", "אבי מזרחי", "רונית פרץ"]
 
 
-def connect(path: str | None = None) -> sqlite3.Connection:
+class _Row(dict):
+    """A dict row that also allows positional access, like sqlite3.Row."""
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return list(self.values())[key]
+        return super().__getitem__(key)
+
+
+def _row_factory(cursor):
+    names = [c.name for c in cursor.description] if cursor.description else []
+    return lambda values: _Row(zip(names, values))
+
+
+class _PgCursor:
+    def __init__(self, cur, lastrowid=None):
+        self._cur = cur
+        self.lastrowid = lastrowid
+
+    def fetchone(self):
+        return self._cur.fetchone()
+
+    def fetchall(self):
+        return self._cur.fetchall()
+
+    def __iter__(self):
+        return iter(self._cur.fetchall())
+
+
+class _PgConn:
+    """The subset of the sqlite3.Connection API the app uses, on top of psycopg."""
+
+    def __init__(self, url: str):
+        import psycopg  # imported here so SQLite-only setups don't need it
+
+        self._conn = psycopg.connect(url, row_factory=_row_factory)
+
+    @staticmethod
+    def _sql(sql: str) -> str:
+        return sql.replace("%", "%%").replace("?", "%s")
+
+    def execute(self, sql: str, params=()):
+        cur = self._conn.cursor()
+        m = re.match(r"\s*INSERT\s+INTO\s+(\w+)", sql, re.IGNORECASE)
+        if m and m.group(1).lower() in _ID_TABLES and "RETURNING" not in sql.upper():
+            cur.execute(self._sql(sql) + " RETURNING id", tuple(params))
+            return _PgCursor(cur, cur.fetchone()["id"])
+        cur.execute(self._sql(sql), tuple(params))
+        return _PgCursor(cur)
+
+    def executemany(self, sql: str, seq):
+        rows = [tuple(p) for p in seq]
+        if rows:
+            with self._conn.cursor() as cur:
+                cur.executemany(self._sql(sql), rows)
+
+    def executescript(self, script: str):
+        with self._conn.cursor() as cur:
+            for stmt in script.split(";"):
+                if stmt.strip():
+                    cur.execute(stmt)
+
+    def commit(self):
+        self._conn.commit()
+
+    def rollback(self):
+        self._conn.rollback()
+
+    def close(self):
+        self._conn.close()
+
+
+_INT_TYPES = {20, 21, 23, 26}          # int8, int2, int4, oid
+_FLOAT_TYPES = {700, 701, 1700}        # float4, float8, numeric
+
+
+def _http_value(value, type_id):
+    if value is None:
+        return None
+    if type_id in _INT_TYPES:
+        return int(value)
+    if type_id in _FLOAT_TYPES:
+        return float(value)
+    if type_id == 16:
+        return value in (True, "t", "true")
+    return value
+
+
+class _HttpResult:
+    def __init__(self, payload: dict | None, lastrowid=None):
+        rows = []
+        if payload and payload.get("fields"):
+            fields = payload["fields"]
+            for raw in payload.get("rows", []):
+                rows.append(_Row((f["name"], _http_value(v, f["dataTypeID"])) for f, v in zip(fields, raw)))
+        self._rows = rows
+        self.lastrowid = lastrowid
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self):
+        return list(self._rows)
+
+    def __iter__(self):
+        return iter(self._rows)
+
+
+class _HttpConn:
+    """Postgres over Neon's SQL-over-HTTPS endpoint (port 443), for networks that block port 5432.
+
+    Each `execute` commits on its own; `executemany` and `executescript` each run as one
+    transaction. So, unlike the other engines, a failure midway through a request does not
+    undo the statements that already ran.
+    """
+
+    def __init__(self, url: str):
+        import httpx
+
+        host = url.split("@", 1)[1].split("/", 1)[0].split(":", 1)[0]
+        self._endpoint = f"https://{host}/sql"
+        self._client = httpx.Client(timeout=60, headers={"Neon-Connection-String": url, "Neon-Array-Mode": "true"})
+
+    @staticmethod
+    def _sql(sql: str) -> str:
+        n = 0
+
+        def number(_):
+            nonlocal n
+            n += 1
+            return f"${n}"
+
+        return re.sub(r"\?", number, sql)
+
+    def _post(self, body: dict) -> dict:
+        r = self._client.post(self._endpoint, json=body)
+        if r.status_code != 200:
+            try:
+                msg = r.json().get("message", r.text)
+            except ValueError:
+                msg = r.text
+            raise RuntimeError(f"Neon HTTP query failed ({r.status_code}): {msg}")
+        return r.json()
+
+    def execute(self, sql: str, params=()):
+        query = self._sql(sql)
+        m = re.match(r"\s*INSERT\s+INTO\s+(\w+)", sql, re.IGNORECASE)
+        returning = bool(m and m.group(1).lower() in _ID_TABLES and "RETURNING" not in sql.upper())
+        if returning:
+            query += " RETURNING id"
+        result = _HttpResult(self._post({"query": query, "params": list(params)}))
+        if returning:
+            result.lastrowid = result.fetchone()["id"]
+        return result
+
+    def executemany(self, sql: str, seq):
+        query = self._sql(sql)
+        batch = [{"query": query, "params": list(p)} for p in seq]
+        for i in range(0, len(batch), 500):
+            self._post({"queries": batch[i:i + 500]})
+
+    def executescript(self, script: str):
+        stmts = [{"query": s, "params": []} for s in script.split(";") if s.strip()]
+        if stmts:
+            self._post({"queries": stmts})
+
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
+
+    def close(self):
+        self._client.close()
+
+
+def connect(path: str | None = None):
+    url = database_url()
+    if url and path is None:
+        if os.environ.get("DB_TRANSPORT", "").strip().lower() == "https":
+            return _HttpConn(url)
+        return _PgConn(url)
     conn = sqlite3.connect(path or DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
@@ -83,7 +305,7 @@ def connect(path: str | None = None) -> sqlite3.Connection:
 
 def init_db(path: str | None = None) -> None:
     with get_conn(path) as conn:
-        conn.executescript(SCHEMA)
+        conn.executescript(_pg_schema(SCHEMA) if isinstance(conn, (_PgConn, _HttpConn)) else SCHEMA)
         if conn.execute("SELECT COUNT(*) FROM surveyors").fetchone()[0] == 0:
             conn.executemany("INSERT INTO surveyors(name) VALUES (?)", [(n,) for n in DEFAULT_SURVEYORS])
 
