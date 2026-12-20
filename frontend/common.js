@@ -8,8 +8,36 @@ async function api(path, opts = {}) {
   }
   const res = await fetch(path, init);
   const body = await res.json().catch(() => ({}));
+  if (res.status === 401 && !opts.noRedirect) {
+    goToLogin();
+    throw new Error("יש להתחבר למערכת");
+  }
   if (!res.ok) throw new Error(body.detail ? (typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail)) : res.statusText);
   return body;
+}
+
+function goToLogin() {
+  location.href = "login.html?next=" + encodeURIComponent(location.pathname + location.search);
+}
+
+// Where a user lands after login: managers -> manager screen, surveyors -> their own routes.
+function homeFor(user) {
+  return user.role === "manager" ? "manager.html" : `surveyor.html?surveyor=${user.surveyor_id}`;
+}
+
+// The logged-in user. Sends visitors to the login page, and surveyors away from manager-only pages.
+async function requireUser(role) {
+  const me = await api("/api/auth/me");
+  if (role === "manager" && me.role !== "manager") {
+    location.href = homeFor(me);
+    throw new Error("אין הרשאה");
+  }
+  return me;
+}
+
+async function logout() {
+  try { await api("/api/auth/logout", { method: "POST", noRedirect: true }); } catch {}
+  location.href = "login.html";
 }
 
 function toast(msg, isError = false) {

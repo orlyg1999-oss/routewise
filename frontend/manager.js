@@ -11,7 +11,11 @@ const KIND_LABEL = {
 const STATUS = { done: ["בוצע", "ok"], not_done: ["לא בוצע", "bad"], pending: ["ממתין", "muted"] };
 
 async function init() {
+  state.me = await requireUser("manager");
+  $("meName").textContent = state.me.full_name;
+  $("logoutBtn").onclick = logout;
   state.surveyors = await api("/api/surveyors");
+  await loadUsers();
   await loadRounds();
   const last = new URLSearchParams(location.search).get("round");
   if (last) await selectRound(+last);
@@ -429,5 +433,53 @@ async function loadReport() {
     </div>`).join("") || '<p class="hint">אין מסלולים בסבב.</p>';
 }
 $("refreshReportBtn").addEventListener("click", () => loadReport().then(() => toast("הדוח עודכן")));
+
+// ---------- users ----------
+const USER_ROLE = { manager: "מנהל", surveyor: "סוקר" };
+
+async function loadUsers() {
+  const users = await api("/api/users");
+  const taken = new Set(users.map((u) => u.surveyor_id).filter(Boolean));
+  $("userSurveyor").innerHTML = state.surveyors.filter((s) => !taken.has(s.id))
+    .map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("") || '<option value="">לכל הסוקרים כבר יש משתמש</option>';
+  $("usersBody").innerHTML = users.map((u) => `<tr>
+    <td>${esc(u.full_name)}</td><td>${esc(u.username)}</td>
+    <td>${USER_ROLE[u.role] || esc(u.role)}${u.surveyor_name ? ` · ${esc(u.surveyor_name)}` : ""}</td>
+    <td>${u.active ? "פעיל" : "חסום"}</td>
+    <td class="row">
+      <button type="button" data-pw="${u.id}">איפוס סיסמה</button>
+      ${u.id === state.me.id ? "" : `<button type="button" data-toggle="${u.id}" data-active="${u.active ? 1 : 0}">${u.active ? "חסימה" : "הפעלה"}</button>`}
+    </td></tr>`).join("");
+}
+
+$("userRole").onchange = () => $("userSurveyorField").classList.toggle("hidden", $("userRole").value !== "surveyor");
+
+$("userForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.target).entries());
+  body.surveyor_id = body.role === "surveyor" && body.surveyor_id ? +body.surveyor_id : null;
+  try {
+    await api("/api/users", { json: body });
+    e.target.reset();
+    $("userSurveyorField").classList.remove("hidden");
+    toast("המשתמש נוסף");
+    await loadUsers();
+  } catch (err) { toast(err.message, true); }
+};
+
+$("usersBody").onclick = async (e) => {
+  const pw = e.target.closest("[data-pw]"), tg = e.target.closest("[data-toggle]");
+  try {
+    if (pw) {
+      const p = prompt("סיסמה חדשה (8 תווים לפחות):");
+      if (!p) return;
+      await api(`/api/users/${pw.dataset.pw}`, { method: "PATCH", json: { password: p } });
+      toast("הסיסמה עודכנה");
+    } else if (tg) {
+      await api(`/api/users/${tg.dataset.toggle}`, { method: "PATCH", json: { active: tg.dataset.active !== "1" } });
+      await loadUsers();
+    }
+  } catch (err) { toast(err.message, true); }
+};
 
 init().catch((e) => toast(e.message, true));

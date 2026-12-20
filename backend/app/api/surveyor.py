@@ -1,9 +1,10 @@
 """Field-surveyor endpoints: get today's route, mark done / not done / skip."""
 from datetime import datetime
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from ..auth import check_surveyor, current_user
 from ..db import get_conn, jloads
 from ..routing import build_route, haversine_m, route_stats
 
@@ -17,7 +18,8 @@ def now() -> str:
 
 
 @router.get("/surveyor/{sid}/routes")
-def my_routes(sid: int):
+def my_routes(sid: int, user: dict = Depends(current_user)):
+    check_surveyor(user, sid)
     with get_conn() as conn:
         s = conn.execute("SELECT * FROM surveyors WHERE id = ?", (sid,)).fetchone()
         if not s:
@@ -34,18 +36,19 @@ class OpenRequest(BaseModel):
     lon: float | None = None
 
 
-def _get_route(conn, rid: int):
+def _get_route(conn, rid: int, user: dict):
     rt = conn.execute("SELECT * FROM routes WHERE id = ?", (rid,)).fetchone()
     if not rt:
         raise HTTPException(404, "מסלול לא נמצא")
+    check_surveyor(user, rt["surveyor_id"])
     return rt
 
 
 @router.post("/routes/{rid}/open")
-def open_route(rid: int, req: OpenRequest):
+def open_route(rid: int, req: OpenRequest, user: dict = Depends(current_user)):
     """Build the route on first open, starting from where the surveyor is."""
     with get_conn() as conn:
-        rt = _get_route(conn, rid)
+        rt = _get_route(conn, rid, user)
         if rt["built_at"] is None:
             props = conn.execute("SELECT id, lat, lon, score FROM properties WHERE round_id = ? AND neighborhood = ?",
                                  (rt["round_id"], rt["neighborhood"])).fetchall()
@@ -60,11 +63,11 @@ def open_route(rid: int, req: OpenRequest):
                              [(rid, props[i]["id"], n, n) for n, i in enumerate(order, start=1)])
             conn.execute("UPDATE routes SET start_lat=?, start_lon=?, start_source=?, built_at=? WHERE id=?",
                          (start[0], start[1], source, now(), rid))
-    return get_route(rid)
+    return get_route(rid, user)
 
 
 @router.post("/routes/{rid}/reroute")
-def reroute(rid: int, pos: OpenRequest):
+def reroute(rid: int, pos: OpenRequest, user: dict = Depends(current_user)):
     """Re-order the remaining stops from where the surveyor stands now.
 
     Stops the surveyor skipped stay at the end, in their current order: a skip means
@@ -75,7 +78,7 @@ def reroute(rid: int, pos: OpenRequest):
         raise HTTPException(400, "המיקום שלך לא זמין. צריך לאפשר גישה למיקום כדי לבנות מסלול מחדש")
     here = (pos.lat, pos.lon)
     with get_conn() as conn:
-        rt = _get_route(conn, rid)
+        rt = _get_route(conn, rid, user)
         if rt["built_at"] is None:
             raise HTTPException(400, "המסלול עדיין לא נפתח")
         stops = conn.execute("""SELECT st.property_id, st.seq, st.skips, p.lat, p.lon, p.score
@@ -102,13 +105,13 @@ def reroute(rid: int, pos: OpenRequest):
         # logged against the new first stop, so the activity feed can say where the surveyor is heading
         conn.execute("INSERT INTO visit_events(route_id, property_id, action, reason, ts) VALUES (?,?,?,?,?)",
                      (rid, new_order[0]["property_id"], "reroute", None, ts))
-    return get_route(rid)
+    return get_route(rid, user)
 
 
 @router.get("/routes/{rid}")
-def get_route(rid: int):
+def get_route(rid: int, user: dict = Depends(current_user)):
     with get_conn() as conn:
-        rt = _get_route(conn, rid)
+        rt = _get_route(conn, rid, user)
         stops = conn.execute("""SELECT st.*, p.address, p.ext_id, p.lat, p.lon, p.score, p.rank, p.data_json
                                 FROM route_stops st JOIN properties p ON p.id = st.property_id
                                 WHERE st.route_id = ? ORDER BY st.seq""", (rid,)).fetchall()
@@ -137,9 +140,9 @@ class Mark(BaseModel):
 
 
 @router.post("/routes/{rid}/stops/{pid}")
-def mark(rid: int, pid: int, m: Mark):
+def mark(rid: int, pid: int, m: Mark, user: dict = Depends(current_user)):
     with get_conn() as conn:
-        _get_route(conn, rid)
+        _get_route(conn, rid, user)
         st = conn.execute("SELECT * FROM route_stops WHERE route_id = ? AND property_id = ?", (rid, pid)).fetchone()
         if not st:
             raise HTTPException(404, "הנכס לא נמצא במסלול")
@@ -165,4 +168,4 @@ def mark(rid: int, pid: int, m: Mark):
             raise HTTPException(400, "פעולה לא מוכרת")
         conn.execute("INSERT INTO visit_events(route_id, property_id, action, reason, ts) VALUES (?,?,?,?,?)",
                      (rid, pid, m.action, m.reason, ts))
-    return get_route(rid)
+    return get_route(rid, user)

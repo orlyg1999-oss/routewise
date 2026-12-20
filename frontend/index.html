@@ -24,5 +24,10 @@
   <a href="manager.html"><h2>מנהל השומה</h2><p>העלאת קובץ נכסים, משקלים, דירוג שקוף, שיבוץ ואישור, דוח ביקורים.</p></a>
   <a href="surveyor.html"><h2>סוקר השטח</h2><p>המסלול של היום: רשימה ומפה, ניווט, בוצע / לא בוצע / דילוג.</p></a>
 </main>
+<script src="common.js"></script>
+<script>
+  // Logged-in users go straight to their screen; others to the login page.
+  requireUser().then((me) => { if (me.role !== "manager") location.href = homeFor(me); }).catch(() => {});
+</script>
 </body>
 </html>

@@ -15,7 +15,7 @@
 	}
 
 	handle / {
-		redir * /static/index.html
+		redir * /static/login.html
 	}
 
 	handle {

@@ -8,9 +8,15 @@ Two users: the assessment manager (מנהל השומה), who uploads properties,
 
 - **Source of truth for requirements:** `RouteWise-PDR-מתוקן.md` (the corrected PDR). `PRD.md` is the older version; where they differ, follow the corrected PDR.
 - The department has **7 field surveyors** (`DEFAULT_SURVEYORS` in `backend/app/db.py`; `init_db` adds any that are missing). Separately, the PDR assumes **~7 visits per surveyor per day**; don't mix the two up.
-- v1 is a semester MVP. **Synthetic data only, no login.** Do not add real resident data.
-- Deferred to the next phase, so don't build unless asked: offline mode, auth, the AI weights assistant, municipal GIS/system integration, printable export. (The live dashboard and rerouting from the current location were built on request, ahead of the PDR's plan.)
+- v1 is a semester MVP. **Synthetic data only.** Do not add real resident data.
+- Deferred to the next phase, so don't build unless asked: offline mode, the AI weights assistant, municipal GIS/system integration, printable export. (The live dashboard and rerouting from the current location were built on request, ahead of the PDR's plan.)
 - The surveyor's location is never stored or tracked over time: it is used only to build or rebuild the route (and kept as the route's start point). The dashboard shows stop statuses, not people.
+
+## Login (`backend/app/auth.py`, `backend/app/api/auth.py`)
+- Every API call needs a login except `/api/auth/status|setup|login`. Roles: `manager` (everything) and `surveyor` (linked to one `surveyors` row via `users.surveyor_id`; only that surveyor's routes, enforced in `check_surveyor`).
+- First run: while `users` is empty, `login.html` offers to create the first manager (`/api/auth/setup`); afterwards it returns 409. Managers add users, reset passwords and block users in the "משתמשים" card on the manager page.
+- Passwords: salted scrypt. Sessions: random token in an HttpOnly cookie (`rw_session`, 12 h); only its SHA-256 is stored in `auth_tokens`. Set `ROUTEWISE_SECURE_COOKIE=1` behind HTTPS.
+- Tests log in with `tests/auth_helpers.py` (`as_manager`).
 
 ## Stack
 - Python 3.13, FastAPI, openpyxl.

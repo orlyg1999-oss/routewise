@@ -4,11 +4,12 @@ from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import manager, surveyor
+from .api import auth, manager, surveyor
 from .db import ROOT, init_db
 
 app = FastAPI(title="RouteWise")
 init_db()
+app.include_router(auth.router)
 app.include_router(manager.router)
 app.include_router(surveyor.router)
 
@@ -26,4 +27,4 @@ if os.path.isdir(FRONTEND_DIR):
 
     @app.get("/", include_in_schema=False)
     def root():
-        return RedirectResponse("/static/index.html")
+        return RedirectResponse("/static/login.html")

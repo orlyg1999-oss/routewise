@@ -1,0 +1,149 @@
+"""Login, logout, first-run setup and user management (managers only)."""
+import os
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel
+
+from ..auth import (COOKIE, MIN_PASSWORD, ROLES, SESSION_HOURS, authenticate, current_user,
+                    end_session, end_user_sessions, hash_password, public_user, require_manager,
+                    start_session, _utc)
+from ..db import get_conn
+
+router = APIRouter(prefix="/api")
+
+# Set ROUTEWISE_SECURE_COOKIE=1 when the site is served over HTTPS (Railway).
+SECURE_COOKIE = os.environ.get("ROUTEWISE_SECURE_COOKIE") == "1"
+
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
+class NewUserIn(BaseModel):
+    username: str
+    full_name: str
+    password: str
+    role: str = "surveyor"
+    surveyor_id: int | None = None
+
+
+class UserPatch(BaseModel):
+    active: bool | None = None
+    password: str | None = None
+
+
+def _set_cookie(response: Response, token: str) -> None:
+    response.set_cookie(COOKIE, token, max_age=SESSION_HOURS * 3600, httponly=True,
+                        samesite="lax", secure=SECURE_COOKIE, path="/")
+
+
+def _user_count(conn) -> int:
+    return conn.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
+
+
+def _check_password(pw: str) -> None:
+    if len(pw) < MIN_PASSWORD:
+        raise HTTPException(400, f"הסיסמה צריכה להכיל לפחות {MIN_PASSWORD} תווים")
+
+
+def _create_user(conn, body: NewUserIn) -> dict:
+    username = body.username.strip().lower()
+    full_name = " ".join(body.full_name.split())
+    if not username or not full_name:
+        raise HTTPException(400, "יש למלא שם משתמש ושם מלא")
+    if body.role not in ROLES:
+        raise HTTPException(400, "תפקיד לא חוקי")
+    _check_password(body.password)
+    surveyor_id = None
+    if body.role == "surveyor":
+        if body.surveyor_id is None:
+            raise HTTPException(400, "יש לבחור לאיזה סוקר שייך המשתמש")
+        if not conn.execute("SELECT id FROM surveyors WHERE id = ?", (body.surveyor_id,)).fetchone():
+            raise HTTPException(400, "הסוקר לא נמצא")
+        if conn.execute("SELECT id FROM users WHERE surveyor_id = ?", (body.surveyor_id,)).fetchone():
+            raise HTTPException(409, "לסוקר הזה כבר יש משתמש")
+        surveyor_id = body.surveyor_id
+    if conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone():
+        raise HTTPException(409, "שם המשתמש הזה כבר קיים")
+    cur = conn.execute(
+        "INSERT INTO users(username, full_name, password_hash, role, surveyor_id, active, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)",
+        (username, full_name, hash_password(body.password), body.role, surveyor_id, _utc()))
+    return public_user(conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone())
+
+
+@router.get("/auth/status")
+def auth_status():
+    with get_conn() as conn:
+        return {"setup_needed": _user_count(conn) == 0}
+
+
+@router.post("/auth/setup")
+def setup_first_manager(body: NewUserIn, response: Response):
+    """Create the first manager account. Works only while there are no users at all."""
+    with get_conn() as conn:
+        if _user_count(conn) > 0:
+            raise HTTPException(409, "המערכת כבר הוגדרה")
+        user = _create_user(conn, NewUserIn(**{**body.model_dump(), "role": "manager", "surveyor_id": None}))
+        _set_cookie(response, start_session(conn, user["id"]))
+    return user
+
+
+@router.post("/auth/login")
+def login(body: LoginIn, response: Response):
+    with get_conn() as conn:
+        u = authenticate(conn, body.username, body.password)
+        if not u:
+            raise HTTPException(401, "שם משתמש או סיסמה שגויים")
+        _set_cookie(response, start_session(conn, u["id"]))
+        return public_user(u)
+
+
+@router.post("/auth/logout")
+def logout(request: Request, response: Response):
+    token = request.cookies.get(COOKIE)
+    if token:
+        with get_conn() as conn:
+            end_session(conn, token)
+    response.delete_cookie(COOKIE, path="/")
+    return {"ok": True}
+
+
+@router.get("/auth/me")
+def me(user: dict = Depends(current_user)):
+    return public_user(user)
+
+
+@router.get("/users")
+def list_users(_: dict = Depends(require_manager)):
+    with get_conn() as conn:
+        rows = conn.execute("""SELECT u.*, s.name AS surveyor_name FROM users u
+                               LEFT JOIN surveyors s ON s.id = u.surveyor_id
+                               ORDER BY u.role, u.full_name""").fetchall()
+        return [{**public_user(r), "surveyor_name": r["surveyor_name"]} for r in rows]
+
+
+@router.post("/users")
+def create_user(body: NewUserIn, _: dict = Depends(require_manager)):
+    with get_conn() as conn:
+        return _create_user(conn, body)
+
+
+@router.patch("/users/{uid}")
+def update_user(uid: int, body: UserPatch, me: dict = Depends(require_manager)):
+    with get_conn() as conn:
+        u = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+        if not u:
+            raise HTTPException(404, "המשתמש לא נמצא")
+        if body.active is not None:
+            if uid == me["id"] and not body.active:
+                raise HTTPException(400, "אי אפשר לחסום את המשתמש שאיתו מחוברים כרגע")
+            conn.execute("UPDATE users SET active = ? WHERE id = ?", (1 if body.active else 0, uid))
+            if not body.active:
+                end_user_sessions(conn, uid)
+        if body.password is not None:
+            _check_password(body.password)
+            conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(body.password), uid))
+            if uid != me["id"]:
+                end_user_sessions(conn, uid)
+        return public_user(conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone())

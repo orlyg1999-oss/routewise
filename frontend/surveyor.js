@@ -6,6 +6,13 @@ const REASONS = [["locked", "נעול"], ["no_answer", "אין מענה"], ["ref
 const REASON_LABEL = Object.fromEntries(REASONS);
 
 async function init() {
+  const me = await requireUser();
+  $("logoutBtn").onclick = logout;
+  // A surveyor always works as themselves; only a manager may pick a surveyor.
+  if (me.role !== "manager" && params.get("surveyor") !== String(me.surveyor_id)) {
+    params.set("surveyor", me.surveyor_id);
+    if (!params.get("route")) return (location.search = "?" + params.toString());
+  }
   if (params.get("route")) return openRoute(+params.get("route"));
   const sid = params.get("surveyor");
   if (sid) return pickRoute(+sid);
