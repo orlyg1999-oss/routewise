@@ -1,0 +1,25 @@
+# Frontend service on Railway: serves the screens under /static and forwards /api to the
+# backend over Railway's private network, so the browser sees one site.
+{
+	admin off
+	auto_https off
+}
+
+:{$PORT:8080} {
+	encode gzip
+
+	handle /api/* {
+		reverse_proxy {$BACKEND_URL} {
+			header_up X-Forwarded-Proto https
+		}
+	}
+
+	handle / {
+		redir * /static/index.html
+	}
+
+	handle {
+		root * /srv
+		file_server
+	}
+}

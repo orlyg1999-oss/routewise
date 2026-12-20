@@ -7,34 +7,40 @@ RouteWise: prioritized visit routes for field surveyors of the Jerusalem municip
 Two users: the assessment manager (מנהל השומה), who uploads properties, sets weights, approves, and reads the report, and the field surveyor (סוקר השטח), who follows the route and marks visits.
 
 - **Source of truth for requirements:** `RouteWise-PDR-מתוקן.md` (the corrected PDR). `PRD.md` is the older version; where they differ, follow the corrected PDR.
-- The department has **7 field surveyors** (`DEFAULT_SURVEYORS` in `app/db.py`; `init_db` adds any that are missing). Separately, the PDR assumes **~7 visits per surveyor per day**; don't mix the two up.
+- The department has **7 field surveyors** (`DEFAULT_SURVEYORS` in `backend/app/db.py`; `init_db` adds any that are missing). Separately, the PDR assumes **~7 visits per surveyor per day**; don't mix the two up.
 - v1 is a semester MVP. **Synthetic data only, no login.** Do not add real resident data.
 - Deferred to the next phase, so don't build unless asked: offline mode, auth, the AI weights assistant, municipal GIS/system integration, printable export. (The live dashboard and rerouting from the current location were built on request, ahead of the PDR's plan.)
 - The surveyor's location is never stored or tracked over time: it is used only to build or rebuild the route (and kept as the route's start point). The dashboard shows stop statuses, not people.
 
 ## Stack
 - Python 3.13, FastAPI, openpyxl.
-- Storage (`app/db.py`): Postgres on Neon when `DATABASE_URL` is set (env or git-ignored `.env`, see `.env.example`; driver `psycopg`), otherwise stdlib `sqlite3` (`routewise.db`, git-ignored). App code writes SQLite-style SQL with `?` placeholders; `_PgConn` translates it, so keep queries portable (no `INSERT OR REPLACE`, use `ON CONFLICT`). Tests use SQLite unless `TEST_DATABASE_URL` is set. `DB_TRANSPORT=https` switches to Neon's SQL-over-HTTPS endpoint (`_HttpConn`, port 443) for networks that block port 5432; there each `execute` autocommits, so a failed request is not rolled back.
+- Storage (`backend/app/db.py`): Postgres on Neon when `DATABASE_URL` is set (env or git-ignored `.env`, see `.env.example`; driver `psycopg`), otherwise stdlib `sqlite3` (`routewise.db`, git-ignored). App code writes SQLite-style SQL with `?` placeholders; `_PgConn` translates it, so keep queries portable (no `INSERT OR REPLACE`, use `ON CONFLICT`). Tests use SQLite unless `TEST_DATABASE_URL` is set. `DB_TRANSPORT=https` switches to Neon's SQL-over-HTTPS endpoint (`_HttpConn`, port 443) for networks that block port 5432; there each `execute` autocommits, so a failed request is not rolled back.
 - Neon: project `autumn-feather-68800660` (WEBBI), branch `production` = `br-crimson-math-bgttv5s4`. `neonctl` (via `npx`) is signed in on this machine.
-- Frontend: plain HTML/JS in `static/`, Hebrew RTL, Leaflet 1.9.4 from cdnjs with OSM tiles. No Node and no build step.
+- Frontend: plain HTML/JS in `frontend/`, Hebrew RTL, Leaflet 1.9.4 from cdnjs with OSM tiles. No Node and no build step.
 - Geocoding: lat/lon from the file; otherwise OSM Nominatim (1 req/s, cached in the `geocache` table).
+
+## Deployment (Railway)
+- Two folders, two services: `backend/` (FastAPI; `backend/requirements.txt`, `backend/Procfile`, `backend/.python-version`) and `frontend/` (Caddy image from `frontend/Dockerfile` + `frontend/Caddyfile`).
+- The frontend serves the pages under `/static` and reverse-proxies `/api/*` to `BACKEND_URL` (`http://${{backend.RAILWAY_PRIVATE_DOMAIN}}:${{backend.PORT}}`) over the private network, so the browser sees one origin. The backend has no public domain.
+- Environments: `production` deploys from `main`, `dev` from `dev`. Each has its own Neon branch in `DATABASE_URL`. Each service watches only its own folder.
+- Locally, the backend also serves `frontend/` under `/static` when that folder exists, so one command still runs everything. Tests run from the repo root (`conftest.py` puts `backend/` on `sys.path`).
 
 ## Commands
 ```bash
 python -m venv .venv && .venv/Scripts/python -m pip install -r requirements.txt
 .venv/Scripts/python scripts/make_synthetic.py           # sample_data/properties.xlsx
-.venv/Scripts/python -m uvicorn app.main:app --port 8000  # http://localhost:8000
+.venv/Scripts/python -m uvicorn app.main:app --app-dir backend --port 8000  # http://localhost:8000
 .venv/Scripts/python -m pytest -q
 ```
 Delete `routewise.db` to reset the data. `.claude/launch.json` defines the `routewise` dev server for the browser preview.
 
 ## Layout
-- `app/ingest.py`: Excel/CSV parsing and validation. Errors (missing address/neighborhood, duplicate id or address, failed geocode) exclude the row. A non-numeric value is a warning. A numeric column becomes a criterion when at least 80% of its values are numeric.
-- `app/scoring.py`: score = expected revenue = P(gap) × amount. Probability criteria are min-max normalized within the round and averaged by weight (optionally inverted). Amount criteria are a weighted ₪ sum. Each property keeps a per-criterion breakdown. The score must stay **independent of the surveyor's location**.
-- `app/routing.py`: visit order, kept separate from the score. Maximizes Σ score·0.5^(arrival/half_life) − travel_penalty·travel_minutes. Greedy insertion, then relocate + 2-opt. Tunables are in `RouteParams`; they are unvalidated guesses pending the department's input (e.g. ~7 visits/day).
-- `app/api/manager.py`: rounds, upload, criteria (rescore), ranking, assignments, approve, report (+ CSV), and `live` (dashboard: per-route progress and status `active|idle|finished|not_opened`, idle after `IDLE_MINUTES` without a mark; every stop's status; last 30 `visit_events`). The manager page polls it every 15 s while visible.
-- `app/api/surveyor.py`: a route is built on first `open`, from the surveyor's GPS (falls back to the neighborhood centroid if it is more than 5 km away). Stop actions: `done`, `not_done` + reason (`locked|no_answer|refused|other`), `skip` (moves the stop to the end), `undo`. `reroute` re-orders the pending stops from the current GPS (400 without a location or more than 5 km away); skipped stops stay last, `planned_seq` is untouched, the route's start becomes that position (`start_source='reroute'`), and a `reroute` visit_event is logged against the new first stop.
-- `static/manager.*`, `static/surveyor.*`, `static/common.js`, `static/style.css`.
+- `backend/app/ingest.py`: Excel/CSV parsing and validation. Errors (missing address/neighborhood, duplicate id or address, failed geocode) exclude the row. A non-numeric value is a warning. A numeric column becomes a criterion when at least 80% of its values are numeric.
+- `backend/app/scoring.py`: score = expected revenue = P(gap) × amount. Probability criteria are min-max normalized within the round and averaged by weight (optionally inverted). Amount criteria are a weighted ₪ sum. Each property keeps a per-criterion breakdown. The score must stay **independent of the surveyor's location**.
+- `backend/app/routing.py`: visit order, kept separate from the score. Maximizes Σ score·0.5^(arrival/half_life) − travel_penalty·travel_minutes. Greedy insertion, then relocate + 2-opt. Tunables are in `RouteParams`; they are unvalidated guesses pending the department's input (e.g. ~7 visits/day).
+- `backend/app/api/manager.py`: rounds, upload, criteria (rescore), ranking, assignments, approve, report (+ CSV), and `live` (dashboard: per-route progress and status `active|idle|finished|not_opened`, idle after `IDLE_MINUTES` without a mark; every stop's status; last 30 `visit_events`). The manager page polls it every 15 s while visible.
+- `backend/app/api/surveyor.py`: a route is built on first `open`, from the surveyor's GPS (falls back to the neighborhood centroid if it is more than 5 km away). Stop actions: `done`, `not_done` + reason (`locked|no_answer|refused|other`), `skip` (moves the stop to the end), `undo`. `reroute` re-orders the pending stops from the current GPS (400 without a location or more than 5 km away); skipped stops stay last, `planned_seq` is untouched, the route's start becomes that position (`start_source='reroute'`), and a `reroute` visit_event is logged against the new first stop.
+- `frontend/manager.*`, `frontend/surveyor.*`, `frontend/common.js`, `frontend/style.css`.
 
 ## Branches
 - `main` is the stable version; `dev` is for ongoing work.
