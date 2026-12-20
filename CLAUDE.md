@@ -8,7 +8,8 @@ Two users: the assessment manager (מנהל השומה), who uploads properties,
 
 - **Source of truth for requirements:** `RouteWise-PDR-מתוקן.md` (the corrected PDR). `PRD.md` is the older version; where they differ, follow the corrected PDR.
 - v1 is a semester MVP. **Synthetic data only, no login.** Do not add real resident data.
-- Deferred to the next phase, so don't build unless asked: real-time dashboard, offline mode, rerouting from the current location, auth, the AI weights assistant, municipal GIS/system integration, printable export.
+- Deferred to the next phase, so don't build unless asked: offline mode, auth, the AI weights assistant, municipal GIS/system integration, printable export. (The live dashboard and rerouting from the current location were built on request, ahead of the PDR's plan.)
+- The surveyor's location is never stored or tracked over time: it is used only to build or rebuild the route (and kept as the route's start point). The dashboard shows stop statuses, not people.
 
 ## Stack
 - Python 3.13, FastAPI, openpyxl.
@@ -30,8 +31,8 @@ Delete `routewise.db` to reset the data. `.claude/launch.json` defines the `rout
 - `app/ingest.py`: Excel/CSV parsing and validation. Errors (missing address/neighborhood, duplicate id or address, failed geocode) exclude the row. A non-numeric value is a warning. A numeric column becomes a criterion when at least 80% of its values are numeric.
 - `app/scoring.py`: score = expected revenue = P(gap) × amount. Probability criteria are min-max normalized within the round and averaged by weight (optionally inverted). Amount criteria are a weighted ₪ sum. Each property keeps a per-criterion breakdown. The score must stay **independent of the surveyor's location**.
 - `app/routing.py`: visit order, kept separate from the score. Maximizes Σ score·0.5^(arrival/half_life) − travel_penalty·travel_minutes. Greedy insertion, then relocate + 2-opt. Tunables are in `RouteParams`; they are unvalidated guesses pending the department's input (e.g. ~7 visits/day).
-- `app/api/manager.py`: rounds, upload, criteria (rescore), ranking, assignments, approve, report (+ CSV).
-- `app/api/surveyor.py`: a route is built on first `open`, from the surveyor's GPS (falls back to the neighborhood centroid if it is more than 5 km away). Stop actions: `done`, `not_done` + reason (`locked|no_answer|refused|other`), `skip` (moves the stop to the end), `undo`.
+- `app/api/manager.py`: rounds, upload, criteria (rescore), ranking, assignments, approve, report (+ CSV), and `live` (dashboard: per-route progress and status `active|idle|finished|not_opened`, idle after `IDLE_MINUTES` without a mark; every stop's status; last 30 `visit_events`). The manager page polls it every 15 s while visible.
+- `app/api/surveyor.py`: a route is built on first `open`, from the surveyor's GPS (falls back to the neighborhood centroid if it is more than 5 km away). Stop actions: `done`, `not_done` + reason (`locked|no_answer|refused|other`), `skip` (moves the stop to the end), `undo`. `reroute` re-orders the pending stops from the current GPS (400 without a location or more than 5 km away); skipped stops stay last, `planned_seq` is untouched, the route's start becomes that position (`start_source='reroute'`), and a `reroute` visit_event is logged against the new first stop.
 - `static/manager.*`, `static/surveyor.*`, `static/common.js`, `static/style.css`.
 
 ## Branches

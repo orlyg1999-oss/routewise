@@ -78,7 +78,27 @@ tr.clickable:hover td { background: #f7f9fc; }
 .formula b { color: var(--ink); }
 .grid2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
 @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
-#rankMap, #map { height: 440px; border-radius: 8px; border: 1px solid var(--line); }
+#rankMap, #map, #liveMap { height: 440px; border-radius: 8px; border: 1px solid var(--line); }
+
+/* Live dashboard (manager, section 6). */
+.live-route { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+.live-route .head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.live-route .bar { height: 8px; margin: 8px 0 6px; display: flex; }
+.live-route .bar i.d { background: var(--ok); }
+.live-route .bar i.n { background: var(--pending); }
+.live-route small { color: var(--muted); display: block; }
+.live-route.idle { border-color: var(--warn); background: var(--warn-bg); }
+.live-h { font-size: 15px; margin: 14px 0 6px; }
+.live-feed { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.live-feed li { padding: 7px 10px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.live-feed li:last-child { border-bottom: 0; }
+.live-feed time { color: var(--muted); margin-inline-end: 6px; }
+.live-legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-inline-end: 5px; vertical-align: -1px; }
+.dot.pending { background: var(--brand); }
+.dot.next { background: var(--next); }
+.dot.done { background: var(--ok); }
+.dot.not_done { background: var(--pending); }
 .toast {
   position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #1d2330; color: #fff;
   padding: 10px 16px; border-radius: 8px; z-index: 9999; font-size: 14px; display: none; max-width: 92vw;

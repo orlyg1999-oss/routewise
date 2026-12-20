@@ -190,6 +190,90 @@ def _report(conn, rid: int) -> dict:
     return {"round_id": rid, "routes": out}
 
 
+IDLE_MINUTES = 45  # an open route with no mark for this long is flagged as idle on the dashboard
+ACTIONS = {"done": "בוצע", "not_done": "לא בוצע", "skip": "דילוג", "undo": "ביטול סימון", "reroute": "בנייה מחדש"}
+
+
+def _minutes_since(ts: str | None, now_dt: datetime) -> int | None:
+    return int((now_dt - datetime.fromisoformat(ts)).total_seconds() // 60) if ts else None
+
+
+@router.get("/rounds/{rid}/live")
+def live(rid: int):
+    """Live status for the manager's dashboard: per route progress, every stop's status, recent activity.
+
+    The surveyor's own location is not tracked; "where they are" is shown as the last property they marked.
+    """
+    now_dt = datetime.now()
+    with get_conn() as conn:
+        _round(conn, rid)
+        routes = conn.execute("""SELECT rt.id, rt.neighborhood, rt.built_at, s.name AS surveyor
+                                 FROM routes rt JOIN surveyors s ON s.id = rt.surveyor_id
+                                 WHERE rt.round_id = ? ORDER BY rt.neighborhood""", (rid,)).fetchall()
+        stops = conn.execute("""SELECT st.route_id, st.property_id, st.seq, st.status, st.reason, st.updated_at,
+                                       p.address, p.lat, p.lon, p.score
+                                FROM route_stops st JOIN properties p ON p.id = st.property_id
+                                JOIN routes rt ON rt.id = st.route_id
+                                WHERE rt.round_id = ? ORDER BY st.route_id, st.seq""", (rid,)).fetchall()
+        events = conn.execute("""SELECT ev.route_id, ev.property_id, ev.action, ev.reason, ev.ts,
+                                        p.address, rt.neighborhood, s.name AS surveyor
+                                 FROM visit_events ev JOIN routes rt ON rt.id = ev.route_id
+                                 JOIN surveyors s ON s.id = rt.surveyor_id
+                                 JOIN properties p ON p.id = ev.property_id
+                                 WHERE rt.round_id = ? ORDER BY ev.id DESC LIMIT 30""", (rid,)).fetchall()
+
+    by_route: dict[int, list] = {}
+    for s in stops:
+        by_route.setdefault(s["route_id"], []).append(dict(s))
+    last_event = {}
+    for e in events:  # newest first
+        last_event.setdefault(e["route_id"], e)
+
+    out_routes, out_stops = [], []
+    for rt in routes:
+        rs = by_route.get(rt["id"], [])
+        pending = [s for s in rs if s["status"] == "pending"]
+        done = [s for s in rs if s["status"] == "done"]
+        nxt = pending[0] if pending else None
+        ev = last_event.get(rt["id"])
+        idle_for = _minutes_since(ev["ts"] if ev else rt["built_at"], now_dt)
+        if rt["built_at"] is None:
+            status = "not_opened"
+        elif not pending:
+            status = "finished"
+        elif idle_for is not None and idle_for >= IDLE_MINUTES:
+            status = "idle"
+        else:
+            status = "active"
+        out_routes.append({
+            "route_id": rt["id"], "neighborhood": rt["neighborhood"], "surveyor": rt["surveyor"], "status": status,
+            "done": len(done), "not_done": sum(1 for s in rs if s["status"] == "not_done"),
+            "pending": len(pending), "total": len(rs),
+            "visited_value": round(sum(s["score"] or 0 for s in done), 2),
+            "next": {"address": nxt["address"], "lat": nxt["lat"], "lon": nxt["lon"]} if nxt else None,
+            "last_event": {"action": ev["action"], "action_label": ACTIONS.get(ev["action"], ev["action"]),
+                           "address": ev["address"], "ts": ev["ts"]} if ev else None,
+            "minutes_since_activity": idle_for,
+        })
+        for s in rs:
+            out_stops.append({"route_id": rt["id"], "property_id": s["property_id"], "address": s["address"],
+                              "lat": s["lat"], "lon": s["lon"], "status": s["status"],
+                              "reason_label": REASONS.get(s["reason"]), "updated_at": s["updated_at"],
+                              "is_next": nxt is not None and s["property_id"] == nxt["property_id"]})
+
+    totals = {k: sum(r[k] for r in out_routes) for k in ("done", "not_done", "pending", "total")}
+    totals["visited_value"] = round(sum(r["visited_value"] for r in out_routes), 2)
+    totals["active_routes"] = sum(1 for r in out_routes if r["status"] == "active")
+    return {
+        "round_id": rid, "as_of": now_dt.isoformat(timespec="seconds"), "idle_minutes": IDLE_MINUTES,
+        "totals": totals, "routes": out_routes, "stops": out_stops,
+        "events": [{"route_id": e["route_id"], "surveyor": e["surveyor"], "neighborhood": e["neighborhood"],
+                    "address": e["address"], "action": e["action"],
+                    "action_label": ACTIONS.get(e["action"], e["action"]),
+                    "reason_label": REASONS.get(e["reason"]), "ts": e["ts"]} for e in events],
+    }
+
+
 @router.get("/rounds/{rid}/report")
 def report(rid: int):
     with get_conn() as conn:

@@ -51,6 +51,8 @@
   .progress .bar i { background: var(--ok); }
   .finished { text-align: center; background: var(--ok-bg); color: var(--ok); border-radius: 14px; padding: 22px; font-size: 20px; font-weight: 700; margin-bottom: 12px; }
   .pick-list button { width: 100%; text-align: right; min-height: 56px; margin-bottom: 8px; font-size: 17px; }
+  .reroute { width: 100%; min-height: 52px; font-size: 16px; font-weight: 600; border-radius: 12px; margin-bottom: 10px; }
+  html.large-text .reroute { font-size: 19px; min-height: 60px; }
   html.large-text body { font-size: 20px; }
   html.large-text .next .label { font-size: 16px; }
   html.large-text .next .addr { font-size: 28px; }
@@ -83,6 +85,7 @@
   <div id="routeView" class="hidden">
     <div class="progress"><span id="progText"></span><div class="bar"><i id="progBar" style="width:0"></i></div></div>
     <div id="nextCard"></div>
+    <button id="rerouteBtn" class="reroute hidden" type="button">⟳ בניית המסלול מחדש מהמיקום שלי</button>
     <div class="tabs">
       <button id="tabList" class="on">רשימה</button>
       <button id="tabMap">מפה</button>

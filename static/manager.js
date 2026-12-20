@@ -28,6 +28,7 @@ async function loadRounds(selected) {
 async function selectRound(id) {
   if (!id) {
     state.round = null;
+    stopLive();
     $("roundArea").classList.add("hidden");
     $("secUpload").classList.remove("hidden");
     history.replaceState(null, "", "manager.html");
@@ -43,8 +44,13 @@ async function selectRound(id) {
   renderHoodFilter();
   renderAssignments();
   await loadRanking();
-  if (state.round.status === "approved") await loadReport();
-  else $("secReport").classList.add("hidden");
+  if (state.round.status === "approved") {
+    await loadReport();
+    startLive();
+  } else {
+    $("secReport").classList.add("hidden");
+    stopLive();
+  }
 }
 
 // ---------- 1. upload ----------
@@ -282,7 +288,116 @@ $("approveBtn").addEventListener("click", async () => {
   } catch (err) { toast(err.message, true); }
 });
 
-// ---------- 6. report ----------
+// ---------- 6. live dashboard ----------
+const LIVE_MS = 15000;
+const LIVE_STATUS = {
+  active: ["בעבודה", "ok"], idle: ["לא פעיל", "warn"], finished: ["סיים", "ok"], not_opened: ["טרם נפתח", "muted"],
+};
+const STOP_COLOR = { pending: "#1f5fbf", done: "#1a7f4b", not_done: "#98a2b3" };
+const live = { timer: null, paused: false, map: null, layer: null, fitted: false, round: null, last: null };
+
+function startLive() {
+  $("secLive").classList.remove("hidden");
+  if (live.round !== state.round.id) { live.fitted = false; live.round = state.round.id; }
+  stopLive();
+  loadLive();
+  live.timer = setInterval(() => {
+    if (!live.paused && document.visibilityState === "visible") loadLive();
+  }, LIVE_MS);
+}
+
+function stopLive() {
+  clearInterval(live.timer);
+  live.timer = null;
+  if (!state.round || state.round.status !== "approved") $("secLive").classList.add("hidden");
+}
+
+async function loadLive() {
+  const rid = state.round?.id;
+  if (!rid) return;
+  try {
+    const d = await api(`/api/rounds/${rid}/live`);
+    if (state.round?.id !== rid) return;  // the manager switched rounds while this was loading
+    live.last = Date.now();
+    renderLive(d);
+  } catch (e) {
+    $("liveStamp").textContent = "העדכון נכשל: " + e.message;
+  }
+}
+
+function ago(min) {
+  if (min === null || min === undefined) return "";
+  if (min < 1) return "עכשיו";
+  if (min < 60) return `לפני ${min} דק'`;
+  return `לפני ${Math.floor(min / 60)} שע' ו-${min % 60} דק'`;
+}
+
+function renderLive(d) {
+  const t = d.totals, closed = t.done + t.not_done;
+  $("liveStamp").textContent = `עודכן ${new Date().toLocaleTimeString("he-IL", { timeStyle: "short" })}`;
+  $("liveTotals").innerHTML = `
+    <div class="stat"><b>${t.active_routes}/${d.routes.length}</b><span>מסלולים פעילים</span></div>
+    <div class="stat"><b style="color:var(--ok)">${t.done}</b><span>בוצעו</span></div>
+    <div class="stat"><b style="color:var(--bad)">${t.not_done}</b><span>לא בוצעו</span></div>
+    <div class="stat"><b>${t.pending}</b><span>ממתינים</span></div>
+    <div class="stat"><b>${pct(closed / Math.max(1, t.total))}</b><span>מהנכסים טופלו</span></div>
+    <div class="stat"><b>${money(t.visited_value)}</b><span>הכנסה צפויה מהביקורים</span></div>`;
+
+  $("liveRoutes").innerHTML = d.routes.map((r) => {
+    const [label, cls] = LIVE_STATUS[r.status];
+    const ev = r.last_event;
+    const lastLine = ev ? `פעולה אחרונה: ${esc(ev.action_label)} · ${esc(ev.address)} · ${ago(r.minutes_since_activity)}`
+      : r.status === "not_opened" ? "הסוקר עדיין לא פתח את המסלול" : `המסלול נפתח ${ago(r.minutes_since_activity)}, עדיין אין סימונים`;
+    return `<div class="live-route ${r.status}">
+      <div class="head"><div><b>${esc(r.neighborhood)}</b> · ${esc(r.surveyor)}</div><span class="chip ${cls}">${label}</span></div>
+      <div class="bar" role="img" aria-label="${r.done} בוצעו, ${r.not_done} לא בוצעו, מתוך ${r.total}">
+        <i class="d" style="width:${(100 * r.done) / Math.max(1, r.total)}%"></i>
+        <i class="n" style="width:${(100 * r.not_done) / Math.max(1, r.total)}%"></i></div>
+      <small>${r.done} בוצעו · ${r.not_done} לא בוצעו · ${r.pending} ממתינים · ${money(r.visited_value)}</small>
+      <small>${lastLine}</small>
+      ${r.next && r.status !== "not_opened" ? `<small>הנכס הבא: ${esc(r.next.address)}</small>` : ""}
+      ${r.status === "idle" ? `<small style="color:var(--warn)">אין סימון כבר ${d.idle_minutes} דקות או יותר</small>` : ""}
+    </div>`;
+  }).join("") || '<p class="hint">אין מסלולים בסבב.</p>';
+
+  $("liveFeed").innerHTML = d.events.map((e) => `<li><time datetime="${esc(e.ts)}">${fmtTime(e.ts)}</time>
+    <b>${esc(e.surveyor)}</b> (${esc(e.neighborhood)}): ${esc(e.action_label)}${e.reason_label ? ` · ${esc(e.reason_label)}` : ""}
+    · ${esc(e.address)}</li>`).join("") || '<li class="hint">עדיין אין פעילות בשטח.</li>';
+
+  renderLiveMap(d.stops);
+}
+
+function renderLiveMap(stops) {
+  if (!live.map) {
+    live.map = L.map("liveMap").setView([31.77, 35.21], 12);
+    osmLayer().addTo(live.map);
+    live.layer = L.layerGroup().addTo(live.map);
+  }
+  live.layer.clearLayers();
+  const pts = [];
+  // draw closed stops first so pending ones (and the next stop) stay on top
+  const order = { done: 0, not_done: 0, pending: 1 };
+  [...stops].sort((a, b) => order[a.status] - order[b.status] || a.is_next - b.is_next).forEach((s) => {
+    const color = s.is_next ? "#e0731a" : STOP_COLOR[s.status];
+    const status = s.is_next ? "הנכס הבא" : STATUS[s.status][0];
+    L.circleMarker([s.lat, s.lon], { radius: s.is_next ? 9 : 6, color: "#fff", weight: 1.5, fillColor: color, fillOpacity: 0.9 })
+      .bindTooltip(`${esc(s.address)}<br>${status}${s.reason_label ? ` · ${esc(s.reason_label)}` : ""}${s.status !== "pending" ? `<br>${fmtTime(s.updated_at)}` : ""}`, { direction: "top" })
+      .addTo(live.layer);
+    pts.push([s.lat, s.lon]);
+  });
+  if (!live.fitted && pts.length) { live.map.fitBounds(pts, { padding: [20, 20] }); live.fitted = true; }
+  setTimeout(() => live.map.invalidateSize(), 50);
+}
+
+$("livePauseBtn").addEventListener("click", () => {
+  live.paused = !live.paused;
+  $("livePauseBtn").setAttribute("aria-pressed", String(live.paused));
+  $("livePauseBtn").textContent = live.paused ? "המשך עדכון" : "השהיית עדכון";
+  if (!live.paused) loadLive();
+});
+$("liveRefreshBtn").addEventListener("click", () => loadLive());
+
+// ---------- 7. report ----------
 async function loadReport() {
   $("secReport").classList.remove("hidden");
   $("csvLink").href = `/api/rounds/${state.round.id}/report.csv`;

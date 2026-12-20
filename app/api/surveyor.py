@@ -63,6 +63,48 @@ def open_route(rid: int, req: OpenRequest):
     return get_route(rid)
 
 
+@router.post("/routes/{rid}/reroute")
+def reroute(rid: int, pos: OpenRequest):
+    """Re-order the remaining stops from where the surveyor stands now.
+
+    Stops the surveyor skipped stay at the end, in their current order: a skip means
+    "come back later", so being close to one should not pull it to the front.
+    Closed stops keep their place, and `planned_seq` (used by the report) is unchanged.
+    """
+    if pos.lat is None or pos.lon is None:
+        raise HTTPException(400, "המיקום שלך לא זמין. צריך לאפשר גישה למיקום כדי לבנות מסלול מחדש")
+    here = (pos.lat, pos.lon)
+    with get_conn() as conn:
+        rt = _get_route(conn, rid)
+        if rt["built_at"] is None:
+            raise HTTPException(400, "המסלול עדיין לא נפתח")
+        stops = conn.execute("""SELECT st.property_id, st.seq, st.skips, p.lat, p.lon, p.score
+                                FROM route_stops st JOIN properties p ON p.id = st.property_id
+                                WHERE st.route_id = ? AND st.status = 'pending' ORDER BY st.seq""", (rid,)).fetchall()
+        if not stops:
+            raise HTTPException(400, "אין נכסים שנותרו במסלול")
+        all_pts = conn.execute("""SELECT p.lat, p.lon FROM route_stops st JOIN properties p ON p.id = st.property_id
+                                  WHERE st.route_id = ?""", (rid,)).fetchall()
+        center = (sum(p["lat"] for p in all_pts) / len(all_pts), sum(p["lon"] for p in all_pts) / len(all_pts))
+        if haversine_m(here, center) > MAX_GPS_DISTANCE_M:
+            raise HTTPException(400, "המיקום שלך רחוק מהשכונה (יותר מ-5 ק\"מ), ולכן המסלול לא נבנה מחדש")
+
+        fresh = [s for s in stops if not s["skips"]]
+        skipped = [s for s in stops if s["skips"]]
+        order = build_route(here, [(s["lat"], s["lon"]) for s in fresh], [s["score"] or 0.0 for s in fresh])
+        new_order = [fresh[i] for i in order] + skipped
+        base = conn.execute("SELECT MAX(seq) FROM route_stops WHERE route_id = ?", (rid,)).fetchone()[0]
+        ts = now()
+        conn.executemany("UPDATE route_stops SET seq = ? WHERE route_id = ? AND property_id = ?",
+                         [(base + n, rid, s["property_id"]) for n, s in enumerate(new_order, start=1)])
+        conn.execute("UPDATE routes SET start_lat = ?, start_lon = ?, start_source = 'reroute' WHERE id = ?",
+                     (pos.lat, pos.lon, rid))
+        # logged against the new first stop, so the activity feed can say where the surveyor is heading
+        conn.execute("INSERT INTO visit_events(route_id, property_id, action, reason, ts) VALUES (?,?,?,?,?)",
+                     (rid, new_order[0]["property_id"], "reroute", None, ts))
+    return get_route(rid)
+
+
 @router.get("/routes/{rid}")
 def get_route(rid: int):
     with get_conn() as conn:
@@ -80,8 +122,11 @@ def get_route(rid: int):
         if rt["built_at"] and pending:
             stats = route_stats((rt["start_lat"], rt["start_lon"]), [(s["lat"], s["lon"]) for s in pending],
                                 list(range(len(pending))))
+        rerouted_at = conn.execute("SELECT MAX(ts) FROM visit_events WHERE route_id = ? AND action = 'reroute'",
+                                   (rid,)).fetchone()[0]
         return {"id": rt["id"], "neighborhood": rt["neighborhood"], "built": rt["built_at"] is not None,
                 "start": {"lat": rt["start_lat"], "lon": rt["start_lon"], "source": rt["start_source"]},
+                "rerouted_at": rerouted_at,
                 "stops": out, "remaining": stats,
                 "counts": {k: sum(1 for s in out if s["status"] == k) for k in ("pending", "done", "not_done")}}
 

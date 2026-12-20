@@ -95,8 +95,33 @@
   </div>
 </section>
 
+<section class="card hidden" id="secLive">
+  <h2><span class="num">6</span>מעקב בזמן אמת</h2>
+  <p class="hint">סטטוס הביקורים בשטח, מתעדכן אוטומטית כל 15 שניות. המיקום של הסוקרים לא נאסף: על המפה מוצגים הנכסים והסטטוס שלהם.</p>
+  <div class="row" style="margin-bottom:12px">
+    <button id="livePauseBtn" type="button" aria-pressed="false">השהיית עדכון</button>
+    <button id="liveRefreshBtn" type="button">רענון עכשיו</button>
+    <span class="hint" style="margin:0" id="liveStamp"></span>
+  </div>
+  <div class="row" id="liveTotals" style="margin-bottom:12px"></div>
+  <div class="grid2">
+    <div>
+      <div id="liveRoutes"></div>
+      <h3 class="live-h">פעילות אחרונה</h3>
+      <ol class="live-feed" id="liveFeed"></ol>
+    </div>
+    <div>
+      <div id="liveMap"></div>
+      <div class="live-legend">
+        <span><i class="dot pending"></i>ממתין</span><span><i class="dot next"></i>הנכס הבא</span>
+        <span><i class="dot done"></i>בוצע</span><span><i class="dot not_done"></i>לא בוצע</span>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="card hidden" id="secReport">
-  <h2><span class="num">6</span>דוח ביקורים</h2>
+  <h2><span class="num">7</span>דוח ביקורים</h2>
   <p class="hint">מה בוצע, מה לא בוצע ולמה, עם חותמות זמן. הדוח מתעדכן בכל רענון.</p>
   <div class="row" style="margin-bottom:12px">
     <button id="refreshReportBtn">רענון</button>

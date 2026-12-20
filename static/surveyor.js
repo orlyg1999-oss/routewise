@@ -59,11 +59,37 @@ async function openRoute(rid) {
   S.route = r;
   show("routeView");
   $("whoami").textContent = `שכונת ${r.neighborhood}`;
-  $("startNote").textContent = r.start.source === "gps"
-    ? "המסלול נבנה מהמיקום שלך כשפתחת אותו."
-    : "המיקום שלך לא זמין או רחוק מהשכונה, ולכן המסלול נבנה ממרכז השכונה.";
   render();
 }
+
+function startNote() {
+  const r = S.route;
+  if (r.start.source === "reroute") return `המסלול נבנה מחדש מהמיקום שלך ב-${fmtTime(r.rerouted_at)}.`;
+  return r.start.source === "gps"
+    ? "המסלול נבנה מהמיקום שלך כשפתחת אותו."
+    : "המיקום שלך לא זמין או רחוק מהשכונה, ולכן המסלול נבנה ממרכז השכונה.";
+}
+
+async function reroute() {
+  const btn = $("rerouteBtn");
+  btn.disabled = true;
+  btn.textContent = "מאתר את המיקום שלך…";
+  try {
+    const pos = await getPosition();
+    if (pos.lat === undefined) throw new Error("המיקום שלך לא זמין. צריך לאפשר לדפדפן גישה למיקום ולנסות שוב");
+    S.route = await api(`/api/routes/${S.route.id}/reroute`, { json: pos });
+    S.showReasons = false;
+    S.fitted = false;
+    render();
+    toast("המסלול נבנה מחדש מהמיקום שלך");
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "⟳ בניית המסלול מחדש מהמיקום שלי";
+  }
+}
+$("rerouteBtn").onclick = reroute;
 
 const pending = () => S.route.stops.filter((s) => s.status === "pending");
 
@@ -71,6 +97,9 @@ function render() {
   const r = S.route, total = r.stops.length, closed = total - r.counts.pending;
   $("progText").textContent = `${r.counts.done} בוצעו · ${r.counts.not_done} לא בוצעו · ${r.counts.pending} נותרו`;
   $("progBar").style.width = `${(100 * closed) / Math.max(1, total)}%`;
+  // with one stop left there is nothing to re-order
+  $("rerouteBtn").classList.toggle("hidden", pending().length < 2);
+  $("startNote").textContent = startNote();
   renderNext();
   renderList();
   if (S.map) renderMap();
@@ -135,7 +164,7 @@ function renderMap() {
   S.layer.clearLayers();
   const pts = [];
   const start = [S.route.start.lat, S.route.start.lon];
-  L.marker(start, { icon: L.divIcon({ className: "", html: '<div class="start-marker">התחלה</div>', iconAnchor: [24, 10] }) }).addTo(S.layer);
+  L.marker(start, { icon: L.divIcon({ className: "", html: `<div class="start-marker">${S.route.start.source === "reroute" ? "בנייה מחדש" : "התחלה"}</div>`, iconAnchor: [24, 10] }) }).addTo(S.layer);
   const line = [start];
   pending().forEach((s, i) => {
     const m = L.marker([s.lat, s.lon], { icon: numIcon(i + 1, i === 0 ? "next" : ""), zIndexOffset: i === 0 ? 1000 : -i });
