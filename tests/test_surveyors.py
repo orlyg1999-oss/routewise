@@ -39,6 +39,7 @@ def test_api_lists_seven():
     from fastapi.testclient import TestClient
 
     from app.main import app
+    from tests.auth_helpers import as_manager
 
-    names = [s["name"] for s in TestClient(app).get("/api/surveyors").json()]
+    names = [s["name"] for s in as_manager(TestClient(app)).get("/api/surveyors").json()]
     assert set(db.DEFAULT_SURVEYORS) <= set(names)

@@ -7,6 +7,8 @@ os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from tests.auth_helpers import as_manager  # noqa: E402
+
 from app import geocode  # noqa: E402
 from app.main import app  # noqa: E402
 from app.routing import build_route  # noqa: E402
@@ -29,7 +31,7 @@ def _approved_route(c):
 
 
 def test_reroute_reorders_pending_and_keeps_skips_last():
-    c = TestClient(app)
+    c = as_manager(TestClient(app))
     rid, route_id = _approved_route(c)
     assert c.post(f"/api/routes/{route_id}/reroute", json={"lat": 31.77, "lon": 35.21}).status_code == 400  # not opened
 
@@ -60,7 +62,7 @@ def test_reroute_reorders_pending_and_keeps_skips_last():
 
 
 def test_live_dashboard():
-    c = TestClient(app)
+    c = as_manager(TestClient(app))
     rid, route_id = _approved_route(c)
     d = c.get(f"/api/rounds/{rid}/live").json()
     assert d["routes"][0]["status"] == "not_opened" and d["events"] == [] and d["stops"] == []

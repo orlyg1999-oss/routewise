@@ -102,10 +102,25 @@ CREATE TABLE IF NOT EXISTS geocache (
     address TEXT PRIMARY KEY,
     lat REAL, lon REAL
 );
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,                 -- lower-case
+    full_name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,                   -- scrypt$n$r$p$salt$hash
+    role TEXT NOT NULL DEFAULT 'surveyor',         -- manager | surveyor
+    surveyor_id INTEGER,                           -- for role surveyor: which field surveyor this login is
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS auth_tokens (
+    token_hash TEXT PRIMARY KEY,                   -- sha256 of the session cookie; the raw token is never stored
+    user_id INTEGER NOT NULL,
+    expires_at TEXT NOT NULL                       -- UTC ISO, compared as text
+);
 """
 
 # Tables whose `id` is generated, so an INSERT into them should report the new id.
-_ID_TABLES = {"rounds", "properties", "surveyors", "routes", "visit_events"}
+_ID_TABLES = {"rounds", "properties", "surveyors", "routes", "visit_events", "users"}
 
 
 def _pg_schema(schema: str) -> str:

@@ -3,7 +3,7 @@ import os
 import re
 
 STATIC = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend")
-PAGES = ["index.html", "manager.html", "surveyor.html", "accessibility.html"]
+PAGES = ["index.html", "login.html", "manager.html", "surveyor.html", "accessibility.html"]
 MODES = ["links", "readable", "nomotion"]
 
 
