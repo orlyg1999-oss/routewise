@@ -125,7 +125,10 @@ _ID_TABLES = {"rounds", "properties", "surveyors", "routes", "visit_events", "us
 
 def _pg_schema(schema: str) -> str:
     """Translate the SQLite schema to Postgres types."""
-    s = schema.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
+    # Drop `--` comments first: the Postgres runners split the script on ";", and a ";" inside a comment
+    # would cut a statement in half. The schema has no "--" inside string literals.
+    s = re.sub(r"--[^\n]*", "", schema)
+    s = s.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
     return re.sub(r"\bREAL\b", "DOUBLE PRECISION", s)  # Postgres REAL is 4-byte; keep lat/lon precision
 
 
