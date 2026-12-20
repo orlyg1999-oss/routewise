@@ -23,6 +23,7 @@
     <button type="button" data-pref="high-contrast" aria-pressed="false">ניגודיות גבוהה</button>
     <button type="button" data-pref="large-text" aria-pressed="false">טקסט גדול</button>
   </div>
+  <div class="row"><span class="hint" style="margin:0" id="meName"></span><button type="button" id="logoutBtn">יציאה</button></div>
 </header>
 <main id="main" tabindex="-1">
 
@@ -131,6 +132,24 @@
 </section>
 
 </div>
+
+<section class="card" id="secUsers">
+  <h2>משתמשים</h2>
+  <p class="hint">כל מי שנכנס למערכת צריך משתמש משלו. מנהל רואה הכול. סוקר משויך לאחד מסוקרי השטח, ורואה ומסמן רק את המסלולים שלו. מסרו את הסיסמה בעל-פה או בהודעה פרטית.</p>
+  <form id="userForm" class="row" autocomplete="off">
+    <label class="field">שם מלא<input type="text" name="full_name" required></label>
+    <label class="field">שם משתמש (באנגלית)<input type="text" name="username" required></label>
+    <label class="field">סיסמה ראשונית (8 תווים לפחות)<input type="password" name="password" minlength="8" autocomplete="new-password" required></label>
+    <label class="field">תפקיד
+      <select name="role" id="userRole"><option value="surveyor">סוקר</option><option value="manager">מנהל</option></select></label>
+    <label class="field" id="userSurveyorField">איזה סוקר
+      <select name="surveyor_id" id="userSurveyor"></select></label>
+    <button class="primary" type="submit">הוספה</button>
+  </form>
+  <div class="scroll" style="margin-top:12px">
+    <table><thead><tr><th>שם מלא</th><th>שם משתמש</th><th>תפקיד</th><th>מצב</th><th></th></tr></thead><tbody id="usersBody"></tbody></table>
+  </div>
+</section>
 </main>
 <div class="toast" id="toast"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>

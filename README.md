@@ -63,7 +63,7 @@ python -m venv .venv
 הרצת השרת:
 
 ```bash
-.venv/Scripts/python -m uvicorn app.main:app --port 8000
+.venv/Scripts/python -m uvicorn app.main:app --app-dir backend --port 8000
 ```
 
 אחר כך פותחים בדפדפן את http://localhost:8000.
@@ -104,19 +104,19 @@ python -m venv .venv
 ### סדר הביקורים: ערך מול מרחק
 מנוע המסלול נפרד מהציון. הוא מחפש סדר שבו הערך הגבוה נאסף מוקדם ביום, וזמן הנסיעה נשאר קצר. כך אשכול של נכסים קרובים יכול להקדים נכס בודד ויקר שנמצא רחוק, והסוקר לא מזגזג בשכונה.
 
-פרטים טכניים: [`app/routing.py`](app/routing.py) ו-[`app/scoring.py`](app/scoring.py).
+פרטים טכניים: [`backend/app/routing.py`](backend/app/routing.py) ו-[`backend/app/scoring.py`](backend/app/scoring.py).
 
 ## מבנה הפרויקט
 
 | תיקייה / קובץ | תוכן |
 |---|---|
-| `app/main.py` | השרת (FastAPI) |
-| `app/ingest.py` | קריאת קובץ Excel/CSV ובדיקת תקינות |
-| `app/scoring.py` | חישוב ציון ופירוק ציון |
-| `app/routing.py` | מנוע בניית המסלול |
-| `app/geocode.py` | המרת כתובת למיקום (OpenStreetMap) |
-| `app/api/` | ממשקי API למנהל ולסוקר |
-| `static/` | המסכים: מנהל, סוקר ודף פתיחה (HTML/JS, מפות Leaflet) |
+| `backend/app/main.py` | השרת (FastAPI) |
+| `backend/app/ingest.py` | קריאת קובץ Excel/CSV ובדיקת תקינות |
+| `backend/app/scoring.py` | חישוב ציון ופירוק ציון |
+| `backend/app/routing.py` | מנוע בניית המסלול |
+| `backend/app/geocode.py` | המרת כתובת למיקום (OpenStreetMap) |
+| `backend/app/api/` | ממשקי API למנהל ולסוקר |
+| `frontend/` | המסכים: מנהל, סוקר ודף פתיחה (HTML/JS, מפות Leaflet) |
 | `scripts/make_synthetic.py` | יצירת נתונים סינתטיים |
 | `tests/` | בדיקות אוטומטיות |
 | `RouteWise-PDR-מתוקן.md` | מסמך האפיון (PDR) |

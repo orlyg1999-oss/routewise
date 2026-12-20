@@ -11,7 +11,9 @@ import re
 import sqlite3
 from contextlib import contextmanager
 
-ROOT = os.path.dirname(os.path.dirname(__file__))
+BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The repo root when running from a checkout. On Railway the backend folder is the root.
+ROOT = os.path.dirname(BACKEND_DIR)
 
 
 def _load_dotenv(path: str = os.path.join(ROOT, ".env")) -> None:
@@ -100,15 +102,33 @@ CREATE TABLE IF NOT EXISTS geocache (
     address TEXT PRIMARY KEY,
     lat REAL, lon REAL
 );
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,                 -- lower-case
+    full_name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,                   -- scrypt$n$r$p$salt$hash
+    role TEXT NOT NULL DEFAULT 'surveyor',         -- manager | surveyor
+    surveyor_id INTEGER,                           -- for role surveyor: which field surveyor this login is
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS auth_tokens (
+    token_hash TEXT PRIMARY KEY,                   -- sha256 of the session cookie; the raw token is never stored
+    user_id INTEGER NOT NULL,
+    expires_at TEXT NOT NULL                       -- UTC ISO, compared as text
+);
 """
 
 # Tables whose `id` is generated, so an INSERT into them should report the new id.
-_ID_TABLES = {"rounds", "properties", "surveyors", "routes", "visit_events"}
+_ID_TABLES = {"rounds", "properties", "surveyors", "routes", "visit_events", "users"}
 
 
 def _pg_schema(schema: str) -> str:
     """Translate the SQLite schema to Postgres types."""
-    s = schema.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
+    # Drop `--` comments first: the Postgres runners split the script on ";", and a ";" inside a comment
+    # would cut a statement in half. The schema has no "--" inside string literals.
+    s = re.sub(r"--[^\n]*", "", schema)
+    s = s.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
     return re.sub(r"\bREAL\b", "DOUBLE PRECISION", s)  # Postgres REAL is 4-byte; keep lat/lon precision
 
 

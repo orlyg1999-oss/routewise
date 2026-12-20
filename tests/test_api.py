@@ -8,6 +8,8 @@ os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from tests.auth_helpers import as_manager  # noqa: E402
+
 from app import geocode  # noqa: E402
 from app.main import app  # noqa: E402
 from scripts.make_synthetic import main as make_file  # noqa: E402
@@ -18,7 +20,7 @@ geocode.geocode = lambda a: None  # the row without coordinates should be report
 def test_full_round():
     path = os.path.join(tempfile.mkdtemp(), "p.xlsx")
     make_file(path)
-    c = TestClient(app)
+    c = as_manager(TestClient(app))
     with open(path, "rb") as f:
         r = c.post("/api/rounds", data={"name": "סבב בדיקה"}, files={"file": ("p.xlsx", f.read())})
     assert r.status_code == 200, r.text

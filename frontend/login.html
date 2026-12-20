@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RouteWise · כניסה</title>
+<link rel="stylesheet" href="a11y.css">
+<script src="a11y.js"></script>
+<link rel="stylesheet" href="style.css">
+<script src="common.js"></script>
+<style>
+  .login { max-width: 380px; margin: 40px auto; padding: 0 16px; }
+  .login form { display: grid; gap: 12px; }
+  .login button { min-height: 44px; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">דלג לתוכן הראשי</a>
+<header class="top"><h1>Route<span>Wise</span></h1><div class="sub">מסלולי ביקור מתועדפים לסוקרי אגף הגבייה</div></header>
+<main id="main" class="login" tabindex="-1">
+  <section class="card hidden" id="loginCard">
+    <h2>כניסה למערכת</h2>
+    <form id="loginForm">
+      <label class="field">שם משתמש<input type="text" name="username" autocomplete="username" required></label>
+      <label class="field">סיסמה<input type="password" name="password" autocomplete="current-password" required></label>
+      <button class="primary" type="submit">כניסה</button>
+    </form>
+  </section>
+  <section class="card hidden" id="setupCard">
+    <h2>הגדרה ראשונה</h2>
+    <p class="hint">עדיין אין משתמשים במערכת. יוצרים עכשיו את חשבון המנהל הראשון, ואחר כך המנהל מוסיף את שאר המשתמשים.</p>
+    <form id="setupForm">
+      <label class="field">שם מלא<input type="text" name="full_name" required></label>
+      <label class="field">שם משתמש (באנגלית)<input type="text" name="username" autocomplete="username" required></label>
+      <label class="field">סיסמה (8 תווים לפחות)<input type="password" name="password" minlength="8" autocomplete="new-password" required></label>
+      <label class="field">סיסמה שוב<input type="password" name="password2" minlength="8" autocomplete="new-password" required></label>
+      <button class="primary" type="submit">יצירת מנהל וכניסה</button>
+    </form>
+  </section>
+</main>
+<div class="toast" id="toast" role="alert"></div>
+<script src="login.js"></script>
+</body>
+</html>

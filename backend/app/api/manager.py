@@ -3,16 +3,17 @@ import csv
 import io
 from datetime import datetime
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from .. import geocode as geo
+from ..auth import require_manager
 from ..db import get_conn, jdumps, jloads
 from ..ingest import read_table, validate
 from ..scoring import default_criteria, score_properties
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", dependencies=[Depends(require_manager)])
 
 REASONS = {"locked": "נעול", "no_answer": "אין מענה", "refused": "סירוב", "other": "אחר"}
 
