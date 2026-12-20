@@ -11,7 +11,9 @@ import re
 import sqlite3
 from contextlib import contextmanager
 
-ROOT = os.path.dirname(os.path.dirname(__file__))
+BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The repo root when running from a checkout. On Railway the backend folder is the root.
+ROOT = os.path.dirname(BACKEND_DIR)
 
 
 def _load_dotenv(path: str = os.path.join(ROOT, ".env")) -> None:
