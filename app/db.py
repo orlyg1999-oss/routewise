@@ -112,7 +112,8 @@ def _pg_schema(schema: str) -> str:
     return re.sub(r"\bREAL\b", "DOUBLE PRECISION", s)  # Postgres REAL is 4-byte; keep lat/lon precision
 
 
-DEFAULT_SURVEYORS = ["דנה כהן", "יוסי לוי", "מיכל אברהם", "אבי מזרחי", "רונית פרץ"]
+# The department has 7 field surveyors (corrected PDR). Not to be confused with the ~7 visits per surveyor per day.
+DEFAULT_SURVEYORS = ["דנה כהן", "יוסי לוי", "מיכל אברהם", "אבי מזרחי", "רונית פרץ", "נועה ביטון", "עומר שושן"]
 
 
 class _Row(dict):
@@ -306,8 +307,11 @@ def connect(path: str | None = None):
 def init_db(path: str | None = None) -> None:
     with get_conn(path) as conn:
         conn.executescript(_pg_schema(SCHEMA) if isinstance(conn, (_PgConn, _HttpConn)) else SCHEMA)
-        if conn.execute("SELECT COUNT(*) FROM surveyors").fetchone()[0] == 0:
-            conn.executemany("INSERT INTO surveyors(name) VALUES (?)", [(n,) for n in DEFAULT_SURVEYORS])
+        # add any default surveyor that is missing, so databases seeded with an older list catch up
+        existing = {r["name"] for r in conn.execute("SELECT name FROM surveyors").fetchall()}
+        missing = [(n,) for n in DEFAULT_SURVEYORS if n not in existing]
+        if missing:
+            conn.executemany("INSERT INTO surveyors(name) VALUES (?)", missing)
 
 
 @contextmanager

@@ -7,6 +7,7 @@ RouteWise: prioritized visit routes for field surveyors of the Jerusalem municip
 Two users: the assessment manager (מנהל השומה), who uploads properties, sets weights, approves, and reads the report, and the field surveyor (סוקר השטח), who follows the route and marks visits.
 
 - **Source of truth for requirements:** `RouteWise-PDR-מתוקן.md` (the corrected PDR). `PRD.md` is the older version; where they differ, follow the corrected PDR.
+- The department has **7 field surveyors** (`DEFAULT_SURVEYORS` in `app/db.py`; `init_db` adds any that are missing). Separately, the PDR assumes **~7 visits per surveyor per day**; don't mix the two up.
 - v1 is a semester MVP. **Synthetic data only, no login.** Do not add real resident data.
 - Deferred to the next phase, so don't build unless asked: offline mode, auth, the AI weights assistant, municipal GIS/system integration, printable export. (The live dashboard and rerouting from the current location were built on request, ahead of the PDR's plan.)
 - The surveyor's location is never stored or tracked over time: it is used only to build or rebuild the route (and kept as the route's start point). The dashboard shows stop statuses, not people.
