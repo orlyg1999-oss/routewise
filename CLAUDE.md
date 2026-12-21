@@ -51,6 +51,7 @@ Delete `routewise.db` to reset the data. `.claude/launch.json` defines the `rout
 ## Branches
 - `main` is the stable version; `dev` is for ongoing work.
 - Commit to `dev`. Merge into `main` only when `pytest` passes and the flow works.
+- CI (`.github/workflows/tests.yml`) runs the suite on every PR and push to `dev`/`main`, twice: on SQLite and on a throwaway Postgres 16 service (`TEST_DATABASE_URL`). No Neon secrets are used in CI.
 
 ## Conventions
 - UI text is Hebrew (RTL); code, identifiers, and comments are English.
