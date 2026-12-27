@@ -93,10 +93,10 @@ def test_phone_time_and_server_time_are_both_kept():
     assert ev["client_ts"] == pressed.isoformat()                         # as the phone sent it
     assert ev["client_mark_id"] and ev["ts"]                              # and when the server received it
     received = datetime.fromisoformat(ev["ts"])
-    assert abs((received - datetime.now()).total_seconds()) < 120         # server local time, like before
+    assert abs((received - datetime.now(timezone.utc).replace(tzinfo=None)).total_seconds()) < 120  # stored in UTC
     # the visit shows the time it really happened, not the time the server heard about it
     shown = datetime.fromisoformat(_stop(r.json(), pids[0])["updated_at"])
-    assert abs((shown - (pressed.astimezone().replace(tzinfo=None))).total_seconds()) < 2
+    assert abs((shown - pressed.replace(tzinfo=None)).total_seconds()) < 2
 
 
 def test_future_or_invalid_time_is_rejected_in_hebrew_and_changes_nothing():

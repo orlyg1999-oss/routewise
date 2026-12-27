@@ -12,8 +12,10 @@
   }
 
   function formatTime(iso) {
-    const d = iso ? new Date(iso) : null;
-    return d && !isNaN(d) ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : "";
+    if (!iso) return "";
+    // a time without a zone comes from the server and means UTC; the sheet shows Israel time
+    const d = new Date(/(Z|[+-]\d\d:\d\d)$/.test(iso) ? iso : iso + "Z");
+    return isNaN(d) ? "" : d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" });
   }
 
   // The stops in visit order: the order the route has now (planned order, with skipped stops moved last).

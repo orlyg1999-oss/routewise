@@ -59,7 +59,9 @@ const nf = new Intl.NumberFormat("he-IL", { maximumFractionDigits: 0 });
 const money = (v) => "₪" + nf.format(v || 0);
 const pct = (v) => Math.round((v || 0) * 100) + "%";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" }) : "");
+// The server's times have no zone and mean UTC (backend/app/clock.py). Always shown in Israel time.
+const serverDate = (iso) => new Date(/(Z|[+-]\d\d:\d\d)$/.test(iso) ? iso : iso + "Z");
+const fmtTime = (iso) => (iso ? serverDate(iso).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Jerusalem" }) : "");
 
 function osmLayer() {
   return L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {

@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from .. import geocode as geo
 from ..auth import require_manager
+from ..clock import israel_text, now, utc_now
 from ..db import get_conn, jdumps, jloads
 from ..ingest import MAX_UPLOAD_MB, check_limits, read_table, upload_limits, validate
 from ..scoring import default_criteria, score_properties
@@ -16,10 +17,6 @@ from ..scoring import default_criteria, score_properties
 router = APIRouter(prefix="/api", dependencies=[Depends(require_manager)])
 
 REASONS = {"locked": "נעול", "no_answer": "אין מענה", "refused": "סירוב", "other": "אחר"}
-
-
-def now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
 
 
 def _round(conn, rid: int):
@@ -339,7 +336,7 @@ def _report(conn, rid: int) -> dict:
         stops = [dict(s) | {"reason_label": REASONS.get(s["reason"], s["reason"])} for s in stops]
         done = [s for s in stops if s["status"] == "done"]
         times = sorted(s["updated_at"] for s in stops if s["status"] != "pending" and s["updated_at"])
-        days = {t[:10] for t in times}
+        days = {israel_text(t)[:10] for t in times}  # the surveyor's calendar day, not the UTC one
         out.append({
             "route_id": rt["id"], "neighborhood": rt["neighborhood"], "surveyor": rt["surveyor"],
             "opened": rt["built_at"] is not None, "built_at": rt["built_at"],
@@ -369,7 +366,7 @@ def live(rid: int):
 
     The surveyor's own location is not tracked; "where they are" is shown as the last property they marked.
     """
-    now_dt = datetime.now()
+    now_dt = utc_now()
     with get_conn() as conn:
         _round(conn, rid)
         routes = conn.execute("""SELECT rt.id, rt.neighborhood, rt.built_at, s.name AS surveyor
@@ -458,7 +455,7 @@ def report_csv(rid: int):
         for s in rt["stops"]:
             w.writerow([rt["neighborhood"], rt["surveyor"], s["planned_seq"], s["ext_id"], s["address"], s["rank"],
                         s["score"], status.get(s["status"], s["status"]), s["reason_label"] or "", s["skips"],
-                        s["updated_at"] if s["status"] != "pending" else ""])
+                        israel_text(s["updated_at"]) if s["status"] != "pending" else ""])
     data = "﻿" + buf.getvalue()  # BOM so Excel shows Hebrew correctly
     return StreamingResponse(iter([data.encode("utf-8")]), media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": f"attachment; filename=routewise-report-{rid}.csv"})
