@@ -204,7 +204,9 @@ def _report(conn, rid: int) -> dict:
     return {"round_id": rid, "routes": out}
 
 
-IDLE_MINUTES = 45  # an open route with no mark for this long is flagged as idle on the dashboard
+# An open route with no mark for this long is flagged on the dashboard. The planned pace is 7 visits in an
+# assumed 8-hour day, a mark every ~69 minutes, so a shorter limit would flag surveyors who are on pace.
+IDLE_MINUTES = 90
 ACTIONS = {"done": "בוצע", "not_done": "לא בוצע", "skip": "דילוג", "undo": "ביטול סימון", "reroute": "בנייה מחדש"}
 
 
