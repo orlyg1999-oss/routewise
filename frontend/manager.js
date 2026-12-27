@@ -445,7 +445,7 @@ async function loadUsers() {
   $("usersBody").innerHTML = users.map((u) => `<tr>
     <td>${esc(u.full_name)}</td><td>${esc(u.username)}</td>
     <td>${USER_ROLE[u.role] || esc(u.role)}${u.surveyor_name ? ` · ${esc(u.surveyor_name)}` : ""}</td>
-    <td>${u.active ? "פעיל" : "חסום"}</td>
+    <td>${!u.active ? "חסום" : u.locked ? `<span title="יותר מדי ניסיונות כניסה כושלים. איפוס סיסמה משחרר את הנעילה">נעול זמנית</span>` : "פעיל"}</td>
     <td class="row">
       <button type="button" data-pw="${u.id}">איפוס סיסמה</button>
       ${u.id === state.me.id ? "" : `<button type="button" data-toggle="${u.id}" data-active="${u.active ? 1 : 0}">${u.active ? "חסימה" : "הפעלה"}</button>`}
@@ -475,6 +475,7 @@ $("usersBody").onclick = async (e) => {
       if (!p) return;
       await api(`/api/users/${pw.dataset.pw}`, { method: "PATCH", json: { password: p } });
       toast("הסיסמה עודכנה");
+      await loadUsers();
     } else if (tg) {
       await api(`/api/users/${tg.dataset.toggle}`, { method: "PATCH", json: { active: tg.dataset.active !== "1" } });
       await loadUsers();
