@@ -43,8 +43,8 @@ def _surveyor_rows(conn, sid: int | None = None) -> list[dict]:
                                    (SELECT u.username FROM users u WHERE u.surveyor_id = s.id) AS username,
                                    (SELECT COUNT(*) FROM routes rt WHERE rt.surveyor_id = s.id) AS routes,
                                    (SELECT COUNT(*) FROM assignments a WHERE a.surveyor_id = s.id) AS assignments
-                            FROM surveyors s {"WHERE s.id = ?" if sid else ""} ORDER BY s.id""",
-                        (sid,) if sid else ()).fetchall()
+                            FROM surveyors s {"WHERE s.id = ?" if sid is not None else ""} ORDER BY s.id""",
+                        (sid,) if sid is not None else ()).fetchall()
     return [{"id": r["id"], "name": r["name"], "active": bool(r["active"]), "username": r["username"],
              # a surveyor who was ever assigned or has a login keeps their history: deactivate instead of deleting
              "in_use": bool(r["username"] or r["routes"] or r["assignments"])} for r in rows]
@@ -302,7 +302,10 @@ class DuplicateIn(BaseModel):
 
 @router.post("/rounds/{rid}/duplicate")
 def duplicate_round(rid: int, body: DuplicateIn):
-    """A new, unapproved round with the same properties, weights and assignments. No routes or visits."""
+    """A new, unapproved round with the same properties, weights and assignments. No routes or visits.
+
+    Assignments of a surveyor who is inactive now are left out: the copy must not send a route to them.
+    """
     with get_conn() as conn:
         r = _round(conn, rid)
         name = (body.name or "").strip() or f"{r['name']} (עותק)"
@@ -314,7 +317,10 @@ def duplicate_round(rid: int, body: DuplicateIn):
         conn.executemany(
             "INSERT INTO properties(round_id, ext_id, address, neighborhood, lat, lon, data_json) VALUES (?,?,?,?,?,?,?)",
             [(new_id, p["ext_id"], p["address"], p["neighborhood"], p["lat"], p["lon"], p["data_json"]) for p in props])
-        assigns = conn.execute("SELECT neighborhood, surveyor_id FROM assignments WHERE round_id = ?", (rid,)).fetchall()
+        # only active surveyors: an inactive one can't get a new neighborhood (set_assignments refuses it too)
+        assigns = conn.execute("""SELECT a.neighborhood, a.surveyor_id FROM assignments a
+                                  JOIN surveyors s ON s.id = a.surveyor_id
+                                  WHERE a.round_id = ? AND s.active = 1""", (rid,)).fetchall()
         conn.executemany("INSERT INTO assignments(round_id, neighborhood, surveyor_id) VALUES (?,?,?)",
                          [(new_id, a["neighborhood"], a["surveyor_id"]) for a in assigns])
         _score(conn, new_id, jloads(r["criteria_json"], []))

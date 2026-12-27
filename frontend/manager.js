@@ -309,19 +309,24 @@ function renderRankMap() {
 }
 
 // ---------- 5. assignment / approve ----------
-function renderAssignments() {
+// `keep`: choices made on the screen and not saved yet ({neighborhood: surveyor id or null}). Drawing the table
+// again (e.g. after adding or deactivating a surveyor) keeps them instead of going back to the saved assignment.
+function renderAssignments(keep = {}) {
   const locked = state.round.status === "approved";
-  $("assignBody").innerHTML = state.round.neighborhoods.map((h) => `
+  $("assignBody").innerHTML = state.round.neighborhoods.map((h) => {
+    const chosen = h.neighborhood in keep ? keep[h.neighborhood] : h.surveyor_id;
+    return `
     <tr>
       <td><b>${esc(h.neighborhood)}</b></td>
       <td class="num">${h.n}</td>
       <td class="num">${nf.format(h.total || 0)}</td>
       <td><select data-hood="${esc(h.neighborhood)}" ${locked ? "disabled" : ""}>
         <option value="">— לא שובץ —</option>
-        ${state.surveyors.filter((s) => s.active || s.id === h.surveyor_id).map((s) =>
-          `<option value="${s.id}" ${h.surveyor_id === s.id ? "selected" : ""}>${esc(s.name)}${s.active ? "" : " (מושבת)"}</option>`).join("")}
+        ${state.surveyors.filter((s) => s.active || s.id === chosen).map((s) =>
+          `<option value="${s.id}" ${chosen === s.id ? "selected" : ""}>${esc(s.name)}${s.active ? "" : " (מושבת)"}</option>`).join("")}
       </select></td>
-    </tr>`).join("");
+    </tr>`;
+  }).join("");
   $("saveAssignBtn").disabled = locked;
   $("approveBtn").disabled = locked;
   $("approveBtn").textContent = locked ? "המסלולים נשלחו לסוקרים" : "אישור הדירוג ושליחת המסלולים";
@@ -510,7 +515,13 @@ async function loadSurveyors() {
       ${s.in_use ? "" : `<button type="button" class="danger" data-sdelete="${s.id}">מחיקה</button>`}
     </td></tr>`).join("");
   await loadUsers();  // the users card picks from the active surveyors
-  if (state.round && state.round.status !== "approved") renderAssignments();
+  if (state.round && state.round.status !== "approved") renderAssignments(unsavedAssignments());
+}
+
+// the choices on the screen that differ from the saved assignment
+function unsavedAssignments() {
+  const saved = Object.fromEntries(state.round.neighborhoods.map((h) => [h.neighborhood, h.surveyor_id ?? null]));
+  return Object.fromEntries(Object.entries(collectAssignments()).filter(([hood, sid]) => saved[hood] !== sid));
 }
 
 $("surveyorForm").onsubmit = async (e) => {

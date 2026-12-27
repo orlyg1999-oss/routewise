@@ -101,6 +101,33 @@ def test_delete_only_when_never_used():
     assert c.delete(f"/api/surveyors/{with_login['id']}").status_code == 409
 
 
+def test_duplicate_leaves_out_inactive_surveyors():
+    """Found in review of #33: the copy kept an inactive surveyor's assignment, and could be approved."""
+    c = as_manager(TestClient(app))
+    active, leaving = _add(c, "נשאר בצוות"), _add(c, "עוזב את הצוות")
+    geocode.geocode = lambda a: None
+    two = _csv("שכפול").decode("utf-8").replace("רחביה", "טלביה", 3).encode("utf-8")  # two neighborhoods
+    rid = c.post("/api/rounds", data={"name": "שכפול"}, files={"file": ("d.csv", two)}).json()["id"]
+    assert c.put(f"/api/rounds/{rid}/assignments", json={"רחביה": active["id"], "טלביה": leaving["id"]}).status_code == 200
+    c.patch(f"/api/surveyors/{leaving['id']}", json={"active": False})
+
+    copy = c.post(f"/api/rounds/{rid}/duplicate", json={}).json()
+    assigned = {h["neighborhood"]: h["surveyor_id"] for h in copy["neighborhoods"]}
+    assert assigned == {"רחביה": active["id"], "טלביה": None}
+    # approving the copy sends a route only to the active surveyor
+    assert c.post(f"/api/rounds/{copy['id']}/approve").status_code == 200
+    with db.get_conn() as conn:
+        routes = conn.execute("SELECT surveyor_id FROM routes WHERE round_id = ?", (copy["id"],)).fetchall()
+    assert [r["surveyor_id"] for r in routes] == [active["id"]]
+
+
+def test_surveyor_zero_is_not_found():
+    """Found in review of #33: id 0 used to mean "all surveyors" and answered 200."""
+    c = as_manager(TestClient(app))
+    assert c.patch("/api/surveyors/0", json={"name": "אפס"}).status_code == 404
+    assert c.delete("/api/surveyors/0").status_code == 404
+
+
 def test_surveyor_management_needs_manager():
     assert TestClient(app).post("/api/surveyors", json={"name": "x"}).status_code == 401
     c = as_manager(TestClient(app))
