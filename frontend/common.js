@@ -6,7 +6,13 @@ async function api(path, opts = {}) {
     init.headers = { "Content-Type": "application/json" };
     init.body = JSON.stringify(opts.json);
   }
-  const res = await fetch(path, init);
+  let res;
+  try {
+    res = await fetch(path, init);
+  } catch {
+    // the browser could not reach the server at all (it is down, or there is no connection)
+    throw new Error("אין חיבור לשרת. כדאי לבדוק שהשרת פועל ושיש אינטרנט, ולנסות שוב");
+  }
   const body = await res.json().catch(() => ({}));
   if (res.status === 401 && !opts.noRedirect) {
     goToLogin();

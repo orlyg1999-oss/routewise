@@ -15,12 +15,14 @@ Two users: the assessment manager (מנהל השומה), who uploads properties,
 ## Login (`backend/app/auth.py`, `backend/app/api/auth.py`)
 - Every API call needs a login except `/api/auth/status|setup|login`. Roles: `manager` (everything) and `surveyor` (linked to one `surveyors` row via `users.surveyor_id`; only that surveyor's routes, enforced in `check_surveyor`).
 - First run: while `users` is empty, `login.html` offers to create the first manager (`/api/auth/setup`); afterwards it returns 409. Managers add users, reset passwords and block users in the "משתמשים" card on the manager page.
-- Passwords: salted scrypt. Sessions: random token in an HttpOnly cookie (`rw_session`, 12 h); only its SHA-256 is stored in `auth_tokens`. Set `ROUTEWISE_SECURE_COOKIE=1` behind HTTPS.
+- Passwords: salted scrypt. Sessions: random token in an HttpOnly cookie (`rw_session`, 12 h); only its SHA-256 is stored in `auth_tokens`. The cookie is HTTPS-only when `ROUTEWISE_SECURE_COOKIE=1`, and by default on Railway.
 - Tests log in with `tests/auth_helpers.py` (`as_manager`).
 
 ## Stack
 - Python 3.13, FastAPI, openpyxl.
 - Storage (`backend/app/db.py`): Postgres on Neon when `DATABASE_URL` is set (env or git-ignored `.env`, see `.env.example`; driver `psycopg`), otherwise stdlib `sqlite3` (`routewise.db`, git-ignored). App code writes SQLite-style SQL with `?` placeholders; `_PgConn` translates it, so keep queries portable (no `INSERT OR REPLACE`, use `ON CONFLICT`). Tests use SQLite unless `TEST_DATABASE_URL` is set. `DB_TRANSPORT=https` switches to Neon's SQL-over-HTTPS endpoint (`_HttpConn`, port 443) for networks that block port 5432; there each `execute` autocommits, so a failed request is not rolled back.
+- Schema: numbered files in `backend/migrations/`, applied on startup by `backend/app/migrate.py` (see its README). Never edit a merged migration; add a new one. Deleting a round cascades to everything in it.
+- `backend/app/retention.py`: manual command that deletes rounds inactive for `--days N` (lists only, unless `--delete`). Not scheduled; the retention period is still a team decision.
 - Neon: project `autumn-feather-68800660` (WEBBI), branch `production` = `br-crimson-math-bgttv5s4`. `neonctl` (via `npx`) is signed in on this machine.
 - Frontend: plain HTML/JS in `frontend/`, Hebrew RTL, Leaflet 1.9.4 from cdnjs with OSM tiles. No Node and no build step.
 - Geocoding: lat/lon from the file; otherwise OSM Nominatim (1 req/s, cached in the `geocache` table).
@@ -28,6 +30,7 @@ Two users: the assessment manager (מנהל השומה), who uploads properties,
 ## Deployment (Railway)
 - Two folders, two services: `backend/` (FastAPI; `backend/requirements.txt`, `backend/Procfile`, `backend/.python-version`) and `frontend/` (Caddy image from `frontend/Dockerfile` + `frontend/Caddyfile`).
 - The frontend serves the pages under `/static` and reverse-proxies `/api/*` to `BACKEND_URL` (`http://${{backend.RAILWAY_PRIVATE_DOMAIN}}:${{backend.PORT}}`) over the private network, so the browser sees one origin. The backend has no public domain.
+- Screens are sent with `Cache-Control: no-cache` (Caddyfile, and `main.py` locally), so browsers revalidate and load a new version right after a deploy.
 - Environments: `production` deploys from `main`, `dev` from `dev`. Each has its own Neon branch in `DATABASE_URL`. Each service watches only its own folder.
 - Locally, the backend also serves `frontend/` under `/static` when that folder exists, so one command still runs everything. Tests run from the repo root (`conftest.py` puts `backend/` on `sys.path`).
 
@@ -51,6 +54,7 @@ Delete `routewise.db` to reset the data. `.claude/launch.json` defines the `rout
 ## Branches
 - `main` is the stable version; `dev` is for ongoing work.
 - Commit to `dev`. Merge into `main` only when `pytest` passes and the flow works.
+- CI (`.github/workflows/tests.yml`) runs the suite on every PR and push to `dev`/`main`, twice: on SQLite and on a throwaway Postgres 16 service (`TEST_DATABASE_URL`). No Neon secrets are used in CI.
 
 ## Conventions
 - UI text is Hebrew (RTL); code, identifiers, and comments are English.

@@ -20,6 +20,9 @@
 
 	handle {
 		root * /srv
+		# The browser must check for a newer version before using its saved copy (an unchanged file
+		# costs only a 304), so an update of the site reaches everyone on the next page load.
+		header Cache-Control "no-cache"
 		file_server
 	}
 }

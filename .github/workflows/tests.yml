@@ -1,0 +1,62 @@
+# Runs the full test suite on every pull request and push to dev and main.
+# A pull request whose tests fail shows a red check and, once the check is required
+# in the branch rules, cannot be merged.
+name: tests
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sqlite:
+    name: tests (SQLite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+
+  postgres:
+    # Same suite against a real Postgres, so schema and SQL that only break on Postgres
+    # (like a ";" inside a schema comment) are caught before they reach Neon.
+    # This is a throwaway database inside the CI machine: no Neon secrets are used.
+    name: tests (Postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: routewise
+          POSTGRES_PASSWORD: routewise
+          POSTGRES_DB: routewise_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U routewise"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://routewise:routewise@localhost:5432/routewise_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
