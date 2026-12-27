@@ -1,19 +1,21 @@
-"""The Postgres schema must split cleanly on ";" (both Postgres runners do that)."""
+"""Every Postgres migration must split cleanly on ";" (both Postgres runners do that)."""
 from app import db
+from app.migrate import load
 
 
-def test_pg_schema_has_no_comments_and_splits_into_whole_statements():
-    pg = db._pg_schema(db.SCHEMA)
-    assert "--" not in pg
-    stmts = [s.strip() for s in pg.split(";") if s.strip()]
-    assert stmts, "schema is empty"
-    for s in stmts:
-        assert s.upper().startswith("CREATE "), s[:80]
-        assert s.count("(") == s.count(")"), s[:80]
+def test_pg_migrations_have_no_comments_and_split_into_whole_statements():
+    for version, sql in load("postgres"):
+        pg = db._pg_schema(sql)
+        assert "--" not in pg, version
+        stmts = [s.strip() for s in pg.split(";") if s.strip()]
+        assert stmts, f"{version} is empty"
+        for s in stmts:
+            assert s.split()[0].upper() in {"CREATE", "ALTER", "DROP", "INSERT", "UPDATE", "DELETE"}, s[:80]
+            assert s.count("(") == s.count(")"), s[:80]
 
 
-def test_pg_schema_keeps_every_table():
-    pg = db._pg_schema(db.SCHEMA)
-    sqlite_tables = db.SCHEMA.count("CREATE TABLE")
-    assert pg.count("CREATE TABLE") == sqlite_tables
+def test_pg_baseline_keeps_every_table():
+    sql = dict(load("postgres"))["0001_baseline"]
+    pg = db._pg_schema(sql)
+    assert pg.count("CREATE TABLE") == sql.count("CREATE TABLE") == 10
     assert "auth_tokens" in pg and "users" in pg

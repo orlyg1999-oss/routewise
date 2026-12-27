@@ -7,6 +7,7 @@ os.environ.setdefault("ROUTEWISE_DB", os.path.join(tempfile.mkdtemp(), "test.db"
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "")
 
 from app import db  # noqa: E402
+from app.migrate import load  # noqa: E402
 
 OLD_FIVE = ["דנה כהן", "יוסי לוי", "מיכל אברהם", "אבי מזרחי", "רונית פרץ"]
 
@@ -26,7 +27,7 @@ def test_seven_default_surveyors():
 def test_old_database_gets_the_missing_two_and_keeps_ids():
     path = os.path.join(tempfile.mkdtemp(), "old.db")
     with sqlite3.connect(path) as conn:
-        conn.executescript(db.SCHEMA)
+        conn.executescript(dict(load("sqlite"))["0001_baseline"])  # a database from before migrations
         conn.executemany("INSERT INTO surveyors(name) VALUES (?)", [(n,) for n in OLD_FIVE])
     db.init_db(path)
     assert _names(path)[:5] == OLD_FIVE          # existing surveyors keep ids 1-5
