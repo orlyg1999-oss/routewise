@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from ..auth import check_surveyor, current_user
 from ..db import get_conn, jloads
+from ..metrics import gap_answer
 from ..routing import build_route, haversine_m, route_stats
 
 router = APIRouter(prefix="/api")
@@ -226,3 +227,36 @@ def mark(rid: int, pid: int, m: Mark, user: dict = Depends(current_user)):
     if cid is not None:
         out["mark_result"] = result
     return out
+
+
+class GapIn(BaseModel):
+    found: bool | None              # yes / no; None clears the answer
+    client_ts: str | None = None    # when the surveyor really answered (ISO with a zone), as in Mark
+
+
+@router.post("/routes/{rid}/stops/{pid}/gap")
+def answer_gap(rid: int, pid: int, g: GapIn, user: dict = Depends(current_user)):
+    """After "done": was a gap found between the record and the field? (PDR, team decision 1)
+
+    Only for a stop that is done now. The answer belongs to that "done": after an undo and a new "done",
+    an old answer no longer counts (app/metrics.py). Sending the same answer again changes nothing.
+    A manager may set it too, from the paper form, when the surveyor did not answer.
+    """
+    received = datetime.now(timezone.utc)
+    when = min(_client_time(g.client_ts, received), received) if g.client_ts is not None else received
+    with get_conn() as conn:
+        _get_route(conn, rid, user)
+        st = conn.execute("SELECT * FROM route_stops WHERE route_id = ? AND property_id = ?", (rid, pid)).fetchone()
+        if not st:
+            raise HTTPException(404, "הנכס לא נמצא במסלול")
+        if st["status"] != "done":
+            raise HTTPException(400, "אפשר לענות על השאלה רק אחרי סימון \"בוצע\"")
+        gap_at = _utc_text(when)
+        if st["marked_at"] and gap_at < st["marked_at"]:
+            gap_at = st["marked_at"]  # answered on the phone right after "done": never before it
+        found = None if g.found is None else (1 if g.found else 0)
+        conn.execute("""UPDATE route_stops SET gap_found = ?, gap_at = ?,
+                               debt_amount = CASE WHEN ? = 1 THEN debt_amount ELSE NULL END
+                        WHERE route_id = ? AND property_id = ?""", (found, gap_at, found, rid, pid))
+        updated = conn.execute("SELECT * FROM route_stops WHERE route_id = ? AND property_id = ?", (rid, pid)).fetchone()
+    return {"ok": True, "property_id": pid, "gap": gap_answer(updated)}

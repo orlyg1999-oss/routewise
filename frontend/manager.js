@@ -468,7 +468,27 @@ $("liveRefreshBtn").addEventListener("click", () => loadLive());
 async function loadReport() {
   $("secReport").classList.remove("hidden");
   $("csvLink").href = `/api/rounds/${state.round.id}/report.csv`;
+  $("metricsCsvLink").href = `/api/rounds/${state.round.id}/metrics.csv`;
   const rep = await api(`/api/rounds/${state.round.id}/report`);
+  const m = rep.metrics, ro = !!state.round.archived_at;  // an archived round is read-only
+  const pctOr = (v) => (v == null ? "—" : pct(v));
+  $("metricsSummary").innerHTML = `
+    <div class="stat"><b style="color:var(--ok)">${money(m.debt_total)}</b><span>חובות חדשים שזוהו</span></div>
+    <div class="stat"><b>${m.debt_per_surveyor_day == null ? "—" : money(m.debt_per_surveyor_day)}</b><span>חוב ליום עבודה של סוקר</span></div>
+    <div class="stat"><b>${m.visits_per_surveyor_day ?? "—"}</b><span>ביקורים לסוקר ביום</span></div>
+    <div class="stat"><b>${pctOr(m.adoption)}</b><span>שיעור אימוץ${m.adoption_routes ? ` (${m.adoption_routes} מסלולים)` : ""}</span></div>
+    <div class="stat"><b>${m.gaps_yes}</b><span>נכסים עם פער${m.debt_missing ? ` · ${m.debt_missing} ממתינים לסכום` : ""}</span></div>`;
+  const gapCell = (r, s) => {
+    if (s.status !== "done") return "<td></td><td></td>";
+    const v = s.gap === true ? "yes" : s.gap === false ? "no" : "";
+    const sel = `<select data-gap="${r.route_id}:${s.property_id}" ${ro ? "disabled" : ""} aria-label="נמצא פער">
+      <option value="" ${v === "" ? "selected" : ""}>לא נענה</option>
+      <option value="yes" ${v === "yes" ? "selected" : ""}>כן</option>
+      <option value="no" ${v === "no" ? "selected" : ""}>לא</option></select>`;
+    const debt = s.gap === true ? `<input type="number" min="0" step="1" style="width:110px" placeholder="₪ לשנה"
+      data-debt="${r.route_id}:${s.property_id}" value="${s.debt_amount ?? ""}" ${ro ? "disabled" : ""} aria-label="סכום חוב">` : "";
+    return `<td>${sel}</td><td>${debt}</td>`;
+  };
   $("reportBody").innerHTML = rep.routes.map((r) => `
     <div style="border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:12px">
       <div class="row" style="justify-content:space-between">
@@ -483,19 +503,43 @@ async function loadReport() {
         <div class="stat"><b>${r.pending}</b><span>ממתינים</span></div>
         <div class="stat"><b>${money(r.visited_value)}</b><span>הכנסה צפויה מהביקורים</span></div>
         <div class="stat"><b>${r.visits_per_day}</b><span>ביקורים ליום</span></div>
+        <div class="stat"><b>${money(r.debt_total)}</b><span>חובות חדשים (${r.gaps_yes} פערים)</span></div>
+        <div class="stat"><b>${pctOr(r.adoption)}</b><span>שיעור אימוץ</span></div>
+        <label class="field">ביקורים בפועל (לפי הטפסים)
+          <input type="number" min="0" step="1" data-actual="${r.route_id}" value="${r.actual_visits ?? ""}" ${ro ? "disabled" : ""}></label>
       </div>
       <div class="scroll" style="max-height:260px">
-        <table><thead><tr><th>סדר</th><th>כתובת</th><th class="num">ציון ₪</th><th>סטטוס</th><th>סיבה</th><th>דילוגים</th><th>זמן סימון</th></tr></thead>
+        <table><thead><tr><th>סדר</th><th>כתובת</th><th class="num">ציון ₪</th><th>סטטוס</th><th>סיבה</th><th>דילוגים</th><th>זמן סימון</th><th>נמצא פער</th><th>סכום חוב</th></tr></thead>
         <tbody>${r.stops.map((s) => {
           const [l, c] = STATUS[s.status];
           return `<tr><td>${s.planned_seq}</td><td>${esc(s.address)}</td><td class="num">${nf.format(s.score || 0)}</td>
             <td><span class="chip ${c}">${l}</span></td><td>${esc(s.reason_label || "")}</td><td>${s.skips || ""}</td>
-            <td>${s.status !== "pending" ? fmtTime(s.updated_at) : ""}</td></tr>`;
+            <td>${s.status !== "pending" ? fmtTime(s.updated_at) : ""}</td>${gapCell(r, s)}</tr>`;
         }).join("")}</tbody></table>
       </div>` : ""}
     </div>`).join("") || '<p class="hint">אין מסלולים בסבב.</p>';
 }
 $("refreshReportBtn").addEventListener("click", () => loadReport().then(() => toast("הדוח עודכן")));
+
+// what the manager enters from the paper forms: the gap answer (when the surveyor did not answer), the debt
+// amount, and the number of visits really made on each route. Each change is saved at once.
+$("reportBody").addEventListener("change", async (e) => {
+  const t = e.target;
+  const num = (v) => (v.trim() === "" ? null : Number(v));
+  try {
+    if (t.dataset.gap) {
+      const [route, pid] = t.dataset.gap.split(":");
+      await api(`/api/routes/${route}/stops/${pid}/gap`, { json: { found: t.value === "" ? null : t.value === "yes" } });
+    } else if (t.dataset.debt) {
+      const [route, pid] = t.dataset.debt.split(":");
+      await api(`/api/routes/${route}/stops/${pid}/debt`, { method: "PUT", json: { amount: num(t.value) } });
+    } else if (t.dataset.actual) {
+      await api(`/api/routes/${t.dataset.actual}/actual-visits`, { method: "PUT", json: { count: num(t.value) } });
+    } else return;
+    toast("נשמר");
+  } catch (err) { toast(err.message, true); }
+  await loadReport();  // the totals change with every entry
+});
 
 // ---------- users ----------
 const USER_ROLE = { manager: "מנהל", surveyor: "סוקר" };

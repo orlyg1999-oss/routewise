@@ -11,6 +11,7 @@ from .. import geocode as geo
 from ..auth import require_manager
 from ..db import get_conn, jdumps, jloads
 from ..ingest import MAX_UPLOAD_MB, check_limits, read_table, upload_limits, validate
+from ..metrics import gap_answer, round_metrics, route_metrics
 from ..scoring import default_criteria, score_properties
 
 router = APIRouter(prefix="/api", dependencies=[Depends(require_manager)])
@@ -253,6 +254,10 @@ def _report(conn, rid: int) -> dict:
                                 JOIN properties p ON p.id = st.property_id
                                 WHERE st.route_id = ? ORDER BY st.planned_seq""", (rt["id"],)).fetchall()
         stops = [dict(s) | {"reason_label": REASONS.get(s["reason"], s["reason"])} for s in stops]
+        for s in stops:
+            s["gap"] = gap_answer(s)  # True / False / None, for the current "done" only
+            if s["gap"] is not True:
+                s["debt_amount"] = None  # an amount left from an answer that no longer counts is not shown
         done = [s for s in stops if s["status"] == "done"]
         times = sorted(s["updated_at"] for s in stops if s["status"] != "pending" and s["updated_at"])
         days = {t[:10] for t in times}
@@ -264,9 +269,60 @@ def _report(conn, rid: int) -> dict:
             "visited_value": round(sum(s["score"] or 0 for s in done), 2),
             "visits_per_day": round(len(done) / len(days), 1) if days else 0,
             "first_mark": times[0] if times else None, "last_mark": times[-1] if times else None,
+            **route_metrics(stops, rt["actual_visits"]),
             "stops": stops,
         })
-    return {"round_id": rid, "routes": out}
+    return {"round_id": rid, "routes": out, "metrics": round_metrics(out)}
+
+
+# ---------- success metrics: what the manager enters from the paper forms ----------
+MAX_DEBT = 10_000_000
+MAX_ACTUAL_VISITS = 1000
+
+
+def _route_for_manager(conn, route_id: int):
+    rt = conn.execute("SELECT * FROM routes WHERE id = ?", (route_id,)).fetchone()
+    if not rt:
+        raise HTTPException(404, "מסלול לא נמצא")
+    _active_round(conn, rt["round_id"])
+    return rt
+
+
+class DebtIn(BaseModel):
+    amount: float | None  # None clears it
+
+
+@router.put("/routes/{route_id}/stops/{pid}/debt")
+def set_debt(route_id: int, pid: int, body: DebtIn):
+    """The debt amount of a property where the surveyor found a gap, from the paper form (₪ per year)."""
+    with get_conn() as conn:
+        _route_for_manager(conn, route_id)
+        st = conn.execute("SELECT * FROM route_stops WHERE route_id = ? AND property_id = ?", (route_id, pid)).fetchone()
+        if not st:
+            raise HTTPException(404, "הנכס לא נמצא במסלול")
+        if body.amount is not None:
+            if gap_answer(st) is not True:
+                raise HTTPException(400, "אפשר להזין סכום חוב רק לנכס שבוצע ונמצא בו פער")
+            if not 0 <= body.amount <= MAX_DEBT:
+                raise HTTPException(400, f"סכום החוב צריך להיות בין 0 ל-{MAX_DEBT:,} ₪")
+        conn.execute("UPDATE route_stops SET debt_amount = ? WHERE route_id = ? AND property_id = ?",
+                     (None if body.amount is None else round(body.amount, 2), route_id, pid))
+    return {"ok": True, "amount": body.amount}
+
+
+class ActualVisitsIn(BaseModel):
+    count: int | None  # None clears it
+
+
+@router.put("/routes/{route_id}/actual-visits")
+def set_actual_visits(route_id: int, body: ActualVisitsIn):
+    """How many visits were really made on the route, counted from the paper forms (for adoption)."""
+    with get_conn() as conn:
+        _route_for_manager(conn, route_id)
+        if body.count is not None and not 0 <= body.count <= MAX_ACTUAL_VISITS:
+            raise HTTPException(400, f"מספר הביקורים צריך להיות בין 0 ל-{MAX_ACTUAL_VISITS}")
+        conn.execute("UPDATE routes SET actual_visits = ? WHERE id = ?", (body.count, route_id))
+    return {"ok": True, "count": body.count}
 
 
 # An open route with no mark for this long is flagged on the dashboard. The planned pace is 7 visits in an
@@ -368,13 +424,47 @@ def report_csv(rid: int):
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["שכונה", "סוקר", "סדר מתוכנן", "מזהה נכס", "כתובת", "דירוג", "ציון (₪ צפוי)",
-                "סטטוס", "סיבה", "דילוגים", "זמן סימון"])
+                "סטטוס", "סיבה", "דילוגים", "זמן סימון", "נמצא פער", "סכום חוב (₪)"])
     status = {"done": "בוצע", "not_done": "לא בוצע", "pending": "ממתין"}
     for rt in rep["routes"]:
         for s in rt["stops"]:
             w.writerow([rt["neighborhood"], rt["surveyor"], s["planned_seq"], s["ext_id"], s["address"], s["rank"],
                         s["score"], status.get(s["status"], s["status"]), s["reason_label"] or "", s["skips"],
-                        s["updated_at"] if s["status"] != "pending" else ""])
+                        s["updated_at"] if s["status"] != "pending" else "",
+                        _gap_label(s), "" if s["debt_amount"] is None else s["debt_amount"]])
+    return _csv_response(buf, f"routewise-report-{rid}.csv")
+
+
+def _gap_label(s: dict) -> str:
+    if s["status"] != "done":
+        return ""
+    return {True: "כן", False: "לא", None: "לא נענה"}[s["gap"]]
+
+
+def _csv_response(buf: io.StringIO, filename: str) -> StreamingResponse:
     data = "﻿" + buf.getvalue()  # BOM so Excel shows Hebrew correctly
     return StreamingResponse(iter([data.encode("utf-8")]), media_type="text/csv; charset=utf-8",
-                             headers={"Content-Disposition": f"attachment; filename=routewise-report-{rid}.csv"})
+                             headers={"Content-Disposition": f"attachment; filename={filename}"})
+
+
+@router.get("/rounds/{rid}/metrics.csv")
+def metrics_csv(rid: int):
+    """The success metrics: one row per route and a total row."""
+    with get_conn() as conn:
+        rep = _report(conn, rid)
+    pct = lambda v: "" if v is None else f"{round(v * 100)}%"  # noqa: E731
+    num = lambda v: "" if v is None else v  # noqa: E731
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["שכונה", "סוקר", "ימי עבודה", "ביקורים שסומנו", "ביקורים ליום", "נמצא פער", "לא נמצא פער",
+                "לא נענה", "חובות חדשים (₪)", "חוב ליום עבודה (₪)", "ממתינים לסכום", "ביקורים בפועל (טפסים)",
+                "שיעור אימוץ"])
+    for r in rep["routes"]:
+        w.writerow([r["neighborhood"], r["surveyor"], r["work_days"], r["done"], num(r["done_per_day"]),
+                    r["gaps_yes"], r["gaps_no"], r["gaps_unanswered"], r["debt_total"], num(r["debt_per_day"]),
+                    r["debt_missing"], num(r["actual_visits"]), pct(r["adoption"])])
+    m = rep["metrics"]
+    w.writerow(["סה\"כ", "", m["surveyor_days"], sum(r["done"] for r in rep["routes"]), num(m["visits_per_surveyor_day"]),
+                m["gaps_yes"], m["gaps_no"], m["gaps_unanswered"], m["debt_total"], num(m["debt_per_surveyor_day"]),
+                m["debt_missing"], sum(r["actual_visits"] or 0 for r in rep["routes"]) or "", pct(m["adoption"])])
+    return _csv_response(buf, f"routewise-metrics-{rid}.csv")
