@@ -164,7 +164,7 @@ def approve(rid: int):
             # the route itself is built when the surveyor opens it, from where they stand
             conn.execute("INSERT INTO routes(round_id, surveyor_id, neighborhood) VALUES (?,?,?)",
                          (rid, a["surveyor_id"], a["neighborhood"]))
-        conn.execute("UPDATE rounds SET status = 'approved' WHERE id = ?", (rid,))
+        conn.execute("UPDATE rounds SET status = 'approved', approved_at = ? WHERE id = ?", (now(), rid))
     return get_round(rid)
 
 

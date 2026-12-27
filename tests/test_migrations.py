@@ -134,6 +134,49 @@ def test_old_rounds_are_deleted_with_everything_in_them(conn):
         old_rounds(conn, 0)
 
 
+def _bare_round(conn, created, status="draft", approved_at=None):
+    """A round that was only uploaded (and maybe approved): no route built, nothing marked."""
+    rid = conn.execute("INSERT INTO rounds(name, created_at, status, approved_at) VALUES ('r', ?, ?, ?)",
+                       (created, status, approved_at)).lastrowid
+    conn.execute("INSERT INTO properties(round_id, address, neighborhood, data_json) VALUES (?, 'a', 'n', '{}')",
+                 (rid,))
+    sid = conn.execute("INSERT INTO surveyors(name) VALUES ('s')").lastrowid
+    if status == "approved":
+        conn.execute("INSERT INTO routes(round_id, surveyor_id, neighborhood) VALUES (?, ?, 'n')", (rid, sid))
+    conn.commit()
+    return rid
+
+
+def test_approval_counts_as_activity(conn):
+    migrate(conn)
+    now = datetime(2026, 12, 1)
+    long_ago = "2025-10-01T10:00:00"  # about 14 months before `now`
+    never_used = _bare_round(conn, long_ago)  # uploaded, never approved
+    approved_long_ago = _bare_round(conn, long_ago, "approved", long_ago)  # approved, nobody ever opened it
+    approved_recently = _bare_round(conn, long_ago, "approved", "2026-11-20T10:00:00")  # the case from review
+    approved_unknown = _bare_round(conn, long_ago, "approved", None)  # approved before approved_at existed
+    assert [r["id"] for r in old_rounds(conn, 365, now)] == [never_used, approved_long_ago]
+    assert {r["id"] for r in delete_old_rounds(conn, 365, now)} == {never_used, approved_long_ago}
+    assert {r["id"] for r in conn.execute("SELECT id FROM rounds").fetchall()} == {approved_recently, approved_unknown}
+
+
+def test_approve_endpoint_sets_approved_at():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from tests.auth_helpers import as_manager
+
+    c = as_manager(TestClient(app))
+    with db.get_conn() as conn:
+        rid = conn.execute("INSERT INTO rounds(name, created_at) VALUES ('r', '2026-01-01T10:00:00')").lastrowid
+        sid = conn.execute("SELECT id FROM surveyors ORDER BY id").fetchone()["id"]
+        conn.execute("INSERT INTO assignments(round_id, neighborhood, surveyor_id) VALUES (?, 'n', ?)", (rid, sid))
+    assert c.post(f"/api/rounds/{rid}/approve").status_code == 200
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT status, approved_at FROM rounds WHERE id = ?", (rid,)).fetchone()
+    assert row["status"] == "approved" and datetime.fromisoformat(row["approved_at"]) > datetime(2026, 1, 1)
+
+
 def test_migration_files_are_checked(tmp_path):
     (tmp_path / "0001_a.sql").write_text("CREATE TABLE a (id INTEGER);")
     (tmp_path / "0001_b.sql").write_text("CREATE TABLE b (id INTEGER);")

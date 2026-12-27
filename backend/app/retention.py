@@ -13,16 +13,22 @@ from .migrate import pending
 
 
 def old_rounds(conn, days: int, now: datetime | None = None) -> list[dict]:
-    """Rounds whose last activity (upload, route opened or visit marked) is more than `days` days ago."""
+    """Rounds whose last activity is more than `days` days ago.
+
+    Activity is the upload, the approval, a route being opened, or a visit being marked.
+    An approved round whose approval time is unknown (approved before `approved_at` existed)
+    is never listed: deleting is permanent, so when in doubt the round stays.
+    """
     if days < 1:
         raise ValueError("days must be at least 1")
     cutoff = ((now or datetime.now()) - timedelta(days=days)).isoformat(timespec="seconds")
     rows = conn.execute("""SELECT r.id, r.name, r.status, r.created_at FROM rounds r
                            WHERE r.created_at < ?
+                             AND NOT (r.status = 'approved' AND (r.approved_at IS NULL OR r.approved_at >= ?))
                              AND NOT EXISTS (SELECT 1 FROM routes rt WHERE rt.round_id = r.id AND rt.built_at >= ?)
                              AND NOT EXISTS (SELECT 1 FROM visit_events ev JOIN routes rt ON rt.id = ev.route_id
                                              WHERE rt.round_id = r.id AND ev.ts >= ?)
-                           ORDER BY r.id""", (cutoff, cutoff, cutoff)).fetchall()
+                           ORDER BY r.id""", (cutoff, cutoff, cutoff, cutoff)).fetchall()
     return [dict(r) for r in rows]
 
 
