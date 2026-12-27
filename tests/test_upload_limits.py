@@ -75,6 +75,16 @@ def test_api_refuses_big_files_without_geocoding(monkeypatch):
     assert len(c.get("/api/rounds").json()) == rounds_before + 1
 
 
+def test_csv_with_a_huge_cell_is_a_clear_400():
+    """A cell over csv.field_size_limit() (131,072 characters) used to crash with a 500."""
+    c = as_manager(TestClient(app))
+    content = ("כתובת,שכונה,חוב\n\"" + "x" * 140_000 + "\",רחביה,1\n").encode("utf-8")
+    assert len(content) < MAX_UPLOAD_MB * 1024 * 1024  # under the size limit, so read_table is what refuses it
+    r = c.post("/api/rounds", data={"name": "תא ארוך"}, files={"file": ("long-cell.csv", content)})
+    assert r.status_code == 400, r.text
+    assert "CSV" in r.json()["detail"] and "ארוך" in r.json()["detail"]
+
+
 def test_upload_limits_need_manager():
     c = TestClient(app)
     assert c.get("/api/upload-limits").status_code == 401

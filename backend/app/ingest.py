@@ -51,7 +51,12 @@ def read_table(filename: str, content: bytes) -> tuple[list[str], list[list]]:
         rows = [list(r) for r in wb.worksheets[0].iter_rows(values_only=True)]
     elif filename.lower().endswith(".csv"):
         text = content.decode("utf-8-sig")
-        rows = [list(r) for r in csv.reader(io.StringIO(text))]
+        try:
+            rows = [list(r) for r in csv.reader(io.StringIO(text))]
+        except csv.Error as e:
+            # e.g. a cell longer than csv.field_size_limit() (131,072 characters), or a broken quote
+            raise ValueError("לא ניתן לקרוא את קובץ ה-CSV: יש בו תא ארוך מדי או מבנה לא תקין. "
+                             "כדאי לפתוח אותו ב-Excel, לבדוק את התאים הארוכים ולשמור מחדש") from e
     else:
         raise ValueError("סוג קובץ לא נתמך. יש להעלות קובץ xlsx או csv")
     rows = [r for r in rows if any(c not in (None, "") for c in r)]
