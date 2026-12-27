@@ -213,16 +213,27 @@ function renderMap() {
   setTimeout(() => S.map.invalidateSize(), 30);
 }
 
+// A unique id for each press of a mark button. If the same mark is sent again (a retry, or a double tap that
+// got through), the server records it once. randomUUID needs HTTPS or localhost, so fall back to random text.
+function newMarkId() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+}
+
 async function act(action, pid, reason) {
+  if (S.marking) return; // one mark at a time: a second tap while one is in flight would be a second mark
+  S.marking = true;
   try {
-    S.route = await api(`/api/routes/${S.route.id}/stops/${pid}`, { json: { action, reason } });
+    // client_ts is when the surveyor really pressed the button, so the server can keep the true visit time
+    const json = { action, reason, client_mark_id: newMarkId(), client_ts: new Date().toISOString() };
+    S.route = await api(`/api/routes/${S.route.id}/stops/${pid}`, { json });
     S.showReasons = false;
     render();
     // The pressed button was re-rendered away; keep keyboard focus on the next property's main action.
     ($("nextCard").querySelector("button[data-act=done]") || $("tabList")).focus({ preventScroll: true });
     const msg = { done: "סומן כבוצע", not_done: "סומן כלא בוצע", skip: "הנכס הועבר לסוף הרשימה", undo: "הסימון בוטל" }[action];
     toast(msg);
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { toast(e.message, true); } finally { S.marking = false; }
 }
 
 document.addEventListener("click", (e) => {
