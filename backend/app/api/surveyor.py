@@ -191,7 +191,8 @@ def mark(rid: int, pid: int, m: Mark, user: dict = Depends(current_user)):
             raise HTTPException(400, "פעולה לא מוכרת")
         if m.action == "not_done" and m.reason not in ("locked", "no_answer", "refused", "other"):
             raise HTTPException(400, "יש לבחור סיבה")
-        if m.action == "skip" and st["status"] != "pending":
+        not_waiting = m.action == "skip" and st["status"] != "pending"
+        if not_waiting and cid is None:
             raise HTTPException(400, "אפשר לדלג רק על נכס שממתין")
 
         # Record the event first: the unique (route_id, client_mark_id) index makes this the single winner when
@@ -201,6 +202,14 @@ def mark(rid: int, pid: int, m: Mark, user: dict = Depends(current_user)):
                           (rid, pid, m.action, m.reason, ts, cid, m.client_ts)).fetchall()
         if not ev:
             result = "duplicate"
+        elif not_waiting:
+            # A new skip for a stop that is not waiting. Duplicate and stale were decided above, so a skip that was
+            # already recorded, or one older than the stop's state, is not an error. Only a fresh one is a 400.
+            conn.execute("DELETE FROM visit_events WHERE id = ?", (ev[0]["id"],))
+            if client_dt is not None and st["marked_at"] is not None and st["marked_at"] > marked_at:
+                result = "stale"
+            else:
+                raise HTTPException(400, "אפשר לדלג רק על נכס שממתין")
         else:
             # a mark that carries its own time must not overwrite a newer state of the same stop
             fresh = "" if client_dt is None else " AND (marked_at IS NULL OR marked_at <= ?)"

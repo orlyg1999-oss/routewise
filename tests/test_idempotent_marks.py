@@ -226,3 +226,43 @@ def test_year_1_and_9999_times_get_a_400_not_a_500():
         r = c.post(_url(rid, pids[0]), json={"action": "done", "client_mark_id": _mid(), "client_ts": ts})
         assert r.status_code == 400 and word in r.json()["detail"], (ts, r.status_code, r.text)
     assert _events(rid) == []
+
+
+# ---- a skip for a stop that is no longer waiting: duplicate and stale are decided before the 400 ----
+
+def test_resent_skip_after_the_stop_was_marked_done_is_a_duplicate_not_a_400():
+    c = as_manager(TestClient(app))
+    rid, pids = _route(c)
+    skip = {"action": "skip", "client_mark_id": _mid(), "client_ts": _iso(timedelta(minutes=-5))}
+    assert c.post(_url(rid, pids[0]), json=skip).json()["mark_result"] == "applied"
+    # the stop comes back to the front after the others, and is then marked done
+    c.post(_url(rid, pids[0]), json={"action": "done", "client_mark_id": _mid(), "client_ts": _iso()})
+    r = c.post(_url(rid, pids[0]), json=skip)             # the phone did not get the first answer, so it sends again
+    assert r.status_code == 200 and r.json()["mark_result"] == "duplicate"
+    assert _stop(r.json(), pids[0])["status"] == "done"
+    assert [e["action"] for e in _events(rid, pids[0])] == ["skip", "done"]
+
+
+def test_late_old_skip_after_the_stop_was_marked_done_is_stale_not_a_400():
+    c = as_manager(TestClient(app))
+    rid, pids = _route(c)
+    c.post(_url(rid, pids[0]), json={"action": "done", "client_mark_id": _mid(), "client_ts": _iso(timedelta(minutes=-10))})
+    late = {"action": "skip", "client_mark_id": _mid(), "client_ts": _iso(timedelta(minutes=-30))}
+    r = c.post(_url(rid, pids[0]), json=late)
+    assert r.status_code == 200 and r.json()["mark_result"] == "stale"
+    assert _stop(r.json(), pids[0])["status"] == "done"
+    assert c.post(_url(rid, pids[0]), json=late).json()["mark_result"] == "stale"   # still ignored when retried
+    assert [e["action"] for e in _events(rid, pids[0])] == ["done"]                  # nothing recorded for it
+
+
+def test_a_new_skip_for_a_stop_that_is_not_waiting_is_still_a_400():
+    c = as_manager(TestClient(app))
+    rid, pids = _route(c)
+    c.post(_url(rid, pids[0]), json={"action": "done", "client_mark_id": _mid(), "client_ts": _iso(timedelta(minutes=-10))})
+    for body in ({"action": "skip", "client_mark_id": _mid(), "client_ts": _iso()},   # newer than the stop's state
+                 {"action": "skip", "client_mark_id": _mid()},                         # no time at all
+                 {"action": "skip"}):                                                  # no id: as before
+        r = c.post(_url(rid, pids[0]), json=body)
+        assert r.status_code == 400 and "ממתין" in r.json()["detail"]
+    assert [e["action"] for e in _events(rid, pids[0])] == ["done"]                    # the failed ones left nothing
+    assert c.get(f"/api/routes/{rid}").json()["counts"]["done"] == 1
