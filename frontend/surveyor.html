@@ -87,6 +87,7 @@
     <div class="progress"><span id="progText"></span><div class="bar"><i id="progBar" style="width:0"></i></div></div>
     <div id="nextCard"></div>
     <button id="rerouteBtn" class="reroute hidden" type="button">⟳ בניית המסלול מחדש מהמיקום שלי</button>
+    <button id="printBtn" class="reroute" type="button">🖨 הדפסת המסלול (גיבוי למקרה שאין קליטה)</button>
     <div class="tabs">
       <button id="tabList" class="on">רשימה</button>
       <button id="tabMap">מפה</button>
@@ -97,7 +98,9 @@
   </div>
 </main>
 <div class="toast" id="toast"></div>
+<div id="printSheet" aria-hidden="true"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="print-route.js"></script>
 <script src="surveyor.js"></script>
 </body>
 </html>

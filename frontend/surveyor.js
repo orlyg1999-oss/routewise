@@ -98,6 +98,29 @@ async function reroute() {
 }
 $("rerouteBtn").onclick = reroute;
 
+// Backup for no reception: fill the hidden A4 sheet and open the browser's print dialog
+// (which also offers "save as PDF"). The sheet is shown only by @media print in style.css.
+async function printRoute() {
+  const r = S.route;
+  // The route itself has no round name; the surveyor's route list does. Printing still works without it.
+  let roundName = "";
+  try {
+    const sid = params.get("surveyor");
+    if (sid) roundName = ((await api(`/api/surveyor/${sid}/routes`)).routes.find((x) => x.id === r.id) || {}).round_name || "";
+  } catch (e) { /* offline: print without the round name */ }
+  $("printSheet").innerHTML = RoutePrint.buildPrintSheet(r, { roundName, date: new Date(), reasons: REASON_LABEL });
+  const oldTitle = document.title;
+  document.title = `מסלול ${r.neighborhood} ${RoutePrint.formatDate(new Date())}`; // default file name for "save as PDF"
+  document.body.classList.add("print-route"); // only now does the print layout hide the app and show the sheet
+  window.addEventListener("afterprint", () => {
+    document.title = oldTitle;
+    document.body.classList.remove("print-route");
+    $("printSheet").innerHTML = "";
+  }, { once: true });
+  window.print();
+}
+$("printBtn").onclick = printRoute;
+
 const pending = () => S.route.stops.filter((s) => s.status === "pending");
 
 function render() {

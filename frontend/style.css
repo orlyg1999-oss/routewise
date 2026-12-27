@@ -190,3 +190,30 @@ a.button {
   padding: 8px 14px; text-decoration: none;
 }
 a.button:hover { border-color: #c5cad3; }
+
+/* Printable route (surveyor screen, "הדפסת המסלול"): an A4 right-to-left sheet. The sheet is built by
+   print-route.js; only while body.print-route is set does printing hide the app and show the sheet. */
+#printSheet { display: none; }
+@page { size: A4; margin: 12mm; }
+@media print {
+  body.print-route > *:not(#printSheet) { display: none !important; }
+  body.print-route #printSheet { display: block !important; }
+  body.print-route { background: #fff; color: #000; font-size: 12pt; }
+  .ps { direction: rtl; color: #000; background: #fff; font-family: inherit; }
+  .ps-head h1 { font-size: 18pt; margin: 0 0 6pt; }
+  .ps-meta { display: flex; flex-wrap: wrap; gap: 4pt 24pt; font-size: 12pt; margin-bottom: 10pt; }
+  .ps-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .ps-table th, .ps-table td { border: 1px solid #000; padding: 4pt 6pt; text-align: right; vertical-align: middle; }
+  .ps-table th { background: #e8e8e8; font-size: 11pt; }
+  .ps-table thead { display: table-header-group; }
+  .ps-table tr { break-inside: avoid; page-break-inside: avoid; }
+  .ps-table td { height: 15mm; font-size: 11pt; overflow-wrap: anywhere; }
+  .ps-table th:nth-child(1), .ps-table td:nth-child(1) { width: 11mm; text-align: center; }
+  .ps-table th:nth-child(2), .ps-table td:nth-child(2) { width: 38mm; }
+  .ps-table th:nth-child(3), .ps-table td:nth-child(3) { width: 22mm; }
+  .ps-table th:nth-child(4), .ps-table td:nth-child(4) { width: 24mm; }
+  .ps-table th:nth-child(5), .ps-table td:nth-child(5),
+  .ps-table th:nth-child(6), .ps-table td:nth-child(6) { width: 14mm; text-align: center; }
+  .ps-box { font-size: 18pt; text-align: center; }
+  .ps-foot { margin-top: 8pt; font-size: 9pt; }
+}
