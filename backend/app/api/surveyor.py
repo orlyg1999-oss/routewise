@@ -149,11 +149,12 @@ def _client_time(raw: str, received: datetime) -> datetime:
     """The phone's time of the mark, or 400 (in Hebrew) when it is not a usable time."""
     try:
         t = datetime.fromisoformat(raw.strip())
-    except ValueError:
+        if t.tzinfo is None:
+            raise HTTPException(400, "שעת הסימון לא תקינה: חסר אזור זמן")
+        # year 1 or 9999 with a zone offset leaves the range datetime can hold: OverflowError, not ValueError
+        t = t.astimezone(timezone.utc)
+    except (ValueError, OverflowError, OSError):
         raise HTTPException(400, "שעת הסימון לא תקינה")
-    if t.tzinfo is None:
-        raise HTTPException(400, "שעת הסימון לא תקינה: חסר אזור זמן")
-    t = t.astimezone(timezone.utc)
     if t > received + CLOCK_SKEW:
         raise HTTPException(400, "שעת הסימון היא בעתיד. יש לבדוק את השעון בטלפון")
     if t < received - MAX_MARK_AGE:

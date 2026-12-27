@@ -108,6 +108,11 @@ def test_future_or_invalid_time_is_rejected_in_hebrew_and_changes_nothing():
         ("2026-13-45T99:00:00Z", "לא תקינה"),
         (datetime.now().isoformat(), "לא תקינה"),                       # no time zone: which clock is it?
         (_iso(timedelta(days=-30)), "ישנה"),
+        # outside the range datetime can hold once converted to UTC: used to be a 500 (OverflowError)
+        ("0001-01-01T00:00:00+14:00", "לא תקינה"),
+        ("0001-01-01T00:00:00+23:59", "לא תקינה"),
+        ("9999-12-31T23:59:59-14:00", "לא תקינה"),
+        ("9999-12-31T23:59:59-23:59", "לא תקינה"),
     ]
     for ts, word in bad:
         r = c.post(_url(rid, pids[0]), json={"action": "done", "client_mark_id": _mid(), "client_ts": ts})
@@ -211,3 +216,13 @@ def test_database_rejects_a_second_row_with_the_same_mark_id():
         # rows without an id never collide
         for _ in range(2):
             assert conn.execute(sql + " RETURNING id", (rid, pids[0], "done", "2026-01-01T00:00:00", None)).fetchall()
+
+
+def test_year_1_and_9999_times_get_a_400_not_a_500():
+    c = as_manager(TestClient(app))
+    rid, pids = _route(c)
+    for ts, word in [("0001-01-01T00:00:00Z", "ישנה"), ("9999-12-31T23:59:59Z", "בעתיד"),
+                     ("0001-01-01T00:00:00+14:00", "לא תקינה"), ("9999-12-31T23:59:59-14:00", "לא תקינה")]:
+        r = c.post(_url(rid, pids[0]), json={"action": "done", "client_mark_id": _mid(), "client_ts": ts})
+        assert r.status_code == 400 and word in r.json()["detail"], (ts, r.status_code, r.text)
+    assert _events(rid) == []

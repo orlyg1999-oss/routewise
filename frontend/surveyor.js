@@ -221,8 +221,11 @@ function newMarkId() {
 }
 
 async function act(action, pid, reason) {
-  if (S.marking) return; // one mark at a time: a second tap while one is in flight would be a second mark
+  // One mark at a time: a second tap while one is in flight would be a second mark. Say so, not nothing.
+  if (S.marking) return toast("הסימון הקודם עדיין נשלח, רגע");
   S.marking = true;
+  // the buttons are disabled while the request is on its way (render() replaces them with fresh ones after)
+  document.querySelectorAll("button[data-act]").forEach((b) => { b.disabled = true; });
   try {
     // client_ts is when the surveyor really pressed the button, so the server can keep the true visit time
     const json = { action, reason, client_mark_id: newMarkId(), client_ts: new Date().toISOString() };
@@ -231,9 +234,15 @@ async function act(action, pid, reason) {
     render();
     // The pressed button was re-rendered away; keep keyboard focus on the next property's main action.
     ($("nextCard").querySelector("button[data-act=done]") || $("tabList")).focus({ preventScroll: true });
-    const msg = { done: "סומן כבוצע", not_done: "סומן כלא בוצע", skip: "הנכס הועבר לסוף הרשימה", undo: "הסימון בוטל" }[action];
+    // The server answers with the current route either way, so the screen is already up to date.
+    const msg = S.route.mark_result === "duplicate" ? "הסימון כבר נקלט"
+      : S.route.mark_result === "stale" ? "קיים סימון חדש יותר לנכס הזה, לכן הסימון הישן לא נשמר"
+      : { done: "סומן כבוצע", not_done: "סומן כלא בוצע", skip: "הנכס הועבר לסוף הרשימה", undo: "הסימון בוטל" }[action];
     toast(msg);
-  } catch (e) { toast(e.message, true); } finally { S.marking = false; }
+  } catch (e) {
+    toast(e.message, true);
+    render(); // fresh enabled buttons
+  } finally { S.marking = false; }
 }
 
 document.addEventListener("click", (e) => {
