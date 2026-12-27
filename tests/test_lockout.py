@@ -49,7 +49,8 @@ def test_warns_before_locking():
     c = TestClient(app)
     details = [_login(c, "warned", "x").json()["detail"] for _ in range(MAX_FAILED_LOGINS - 1)]
     assert "נשארו" not in details[0]
-    assert "נשארו 1" in details[-1]
+    assert "נשארו 2" in details[-2]
+    assert "נשאר ניסיון אחד" in details[-1]
 
 
 def test_unknown_usernames_lock_the_same_way():

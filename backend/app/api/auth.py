@@ -114,7 +114,8 @@ def login(body: LoginIn, response: Response):
     left = MAX_FAILED_LOGINS - failures
     msg = "שם משתמש או סיסמה שגויים"
     if left <= 2:
-        msg += f". נשארו {left} ניסיונות לפני נעילה ל-{LOCK_MINUTES} דקות"
+        tries = "נשאר ניסיון אחד" if left == 1 else f"נשארו {left} ניסיונות"
+        msg += f". {tries} לפני נעילה ל-{LOCK_MINUTES} דקות"
     raise HTTPException(401, msg)
 
 
