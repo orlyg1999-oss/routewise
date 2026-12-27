@@ -14,8 +14,7 @@ async function init() {
   state.me = await requireUser("manager");
   $("meName").textContent = state.me.full_name;
   $("logoutBtn").onclick = logout;
-  state.surveyors = await api("/api/surveyors");
-  await loadUsers();
+  await loadSurveyors();
   await loadRounds();
   const last = new URLSearchParams(location.search).get("round");
   if (last) await selectRound(+last);
@@ -268,7 +267,8 @@ function renderAssignments() {
       <td class="num">${nf.format(h.total || 0)}</td>
       <td><select data-hood="${esc(h.neighborhood)}" ${locked ? "disabled" : ""}>
         <option value="">— לא שובץ —</option>
-        ${state.surveyors.map((s) => `<option value="${s.id}" ${h.surveyor_id === s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}
+        ${state.surveyors.filter((s) => s.active || s.id === h.surveyor_id).map((s) =>
+          `<option value="${s.id}" ${h.surveyor_id === s.id ? "selected" : ""}>${esc(s.name)}${s.active ? "" : " (מושבת)"}</option>`).join("")}
       </select></td>
     </tr>`).join("");
   $("saveAssignBtn").disabled = locked;
@@ -446,14 +446,64 @@ async function loadReport() {
 }
 $("refreshReportBtn").addEventListener("click", () => loadReport().then(() => toast("הדוח עודכן")));
 
+// ---------- field surveyors ----------
+async function loadSurveyors() {
+  state.surveyors = await api("/api/surveyors");
+  $("surveyorsBody").innerHTML = state.surveyors.map((s) => `<tr>
+    <td>${esc(s.name)}</td>
+    <td>${s.username ? esc(s.username) : '<span class="hint" style="margin:0">אין</span>'}</td>
+    <td>${s.active ? "פעיל" : "מושבת"}</td>
+    <td class="row">
+      <button type="button" data-rename="${s.id}">שינוי שם</button>
+      <button type="button" data-sactive="${s.id}" data-active="${s.active ? 1 : 0}">${s.active ? "השבתה" : "הפעלה"}</button>
+      ${s.in_use ? "" : `<button type="button" class="danger" data-sdelete="${s.id}">מחיקה</button>`}
+    </td></tr>`).join("");
+  await loadUsers();  // the users card picks from the active surveyors
+  if (state.round && state.round.status !== "approved") renderAssignments();
+}
+
+$("surveyorForm").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const s = await api("/api/surveyors", { json: { name: $("surveyorName").value } });
+    e.target.reset();
+    toast(`הסוקר "${s.name}" נוסף`);
+    await loadSurveyors();
+  } catch (err) { toast(err.message, true); }
+};
+
+$("surveyorsBody").onclick = async (e) => {
+  const rn = e.target.closest("[data-rename]"), ac = e.target.closest("[data-sactive]"), del = e.target.closest("[data-sdelete]");
+  const s = state.surveyors.find((x) => x.id === +(rn || ac || del)?.dataset[rn ? "rename" : ac ? "sactive" : "sdelete"]);
+  if (!s) return;
+  try {
+    if (rn) {
+      const name = prompt("שם חדש לסוקר:", s.name);
+      if (!name || name === s.name) return;
+      await api(`/api/surveyors/${s.id}`, { method: "PATCH", json: { name } });
+      toast("השם עודכן");
+    } else if (ac) {
+      const active = !s.active;
+      if (!active && !confirm(`להשבית את "${s.name}"?\nההיסטוריה שלו נשמרת, אבל אי אפשר יהיה לשבץ אותו לסבבים חדשים.`)) return;
+      await api(`/api/surveyors/${s.id}`, { method: "PATCH", json: { active } });
+      toast(active ? "הסוקר הופעל" : "הסוקר הושבת");
+    } else {
+      if (!confirm(`למחוק את "${s.name}"?`)) return;
+      await api(`/api/surveyors/${s.id}`, { method: "DELETE" });
+      toast("הסוקר נמחק");
+    }
+    await loadSurveyors();
+  } catch (err) { toast(err.message, true); }
+};
+
 // ---------- users ----------
 const USER_ROLE = { manager: "מנהל", surveyor: "סוקר" };
 
 async function loadUsers() {
   const users = await api("/api/users");
   const taken = new Set(users.map((u) => u.surveyor_id).filter(Boolean));
-  $("userSurveyor").innerHTML = state.surveyors.filter((s) => !taken.has(s.id))
-    .map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("") || '<option value="">לכל הסוקרים כבר יש משתמש</option>';
+  $("userSurveyor").innerHTML = state.surveyors.filter((s) => s.active && !taken.has(s.id))
+    .map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("") || '<option value="">לכל הסוקרים הפעילים כבר יש משתמש</option>';
   $("usersBody").innerHTML = users.map((u) => `<tr>
     <td>${esc(u.full_name)}</td><td>${esc(u.username)}</td>
     <td>${USER_ROLE[u.role] || esc(u.role)}${u.surveyor_name ? ` · ${esc(u.surveyor_name)}` : ""}</td>
@@ -475,7 +525,7 @@ $("userForm").onsubmit = async (e) => {
     e.target.reset();
     $("userSurveyorField").classList.remove("hidden");
     toast("המשתמש נוסף");
-    await loadUsers();
+    await loadSurveyors();  // also refreshes the users card and each surveyor's login
   } catch (err) { toast(err.message, true); }
 };
 

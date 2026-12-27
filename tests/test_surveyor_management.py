@@ -1,0 +1,134 @@
+"""The manager adds, renames, deactivates and deletes field surveyors on the manager screen."""
+import os
+import sqlite3
+import tempfile
+
+os.environ.setdefault("ROUTEWISE_DB", os.path.join(tempfile.mkdtemp(), "test.db"))
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import db, geocode  # noqa: E402
+from app.main import app  # noqa: E402
+from app.migrate import load  # noqa: E402
+from tests.auth_helpers import SURVEYOR_PASSWORD, as_manager  # noqa: E402
+
+
+def _csv(prefix, n=6):
+    lines = ["מזהה נכס,כתובת,שכונה,lat,lon,פער,חוב"]
+    lines += [f"{prefix}{i},{prefix} {i},רחביה,{31.77 + i / 1000},35.21,{i % 2},{100 * (i + 1)}" for i in range(n)]
+    return "\n".join(lines).encode("utf-8")
+
+
+def _round(c, name):
+    geocode.geocode = lambda a: None
+    r = c.post("/api/rounds", data={"name": name}, files={"file": (f"{name}.csv", _csv(name))})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def _add(c, name):
+    r = c.post("/api/surveyors", json={"name": name})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_add_rename_and_list():
+    c = as_manager(TestClient(app))
+    s = _add(c, "  שירה   כהן ")
+    assert s["name"] == "שירה כהן" and s["active"] is True and s["in_use"] is False
+    assert any(x["id"] == s["id"] for x in c.get("/api/surveyors").json())
+    r = c.patch(f"/api/surveyors/{s['id']}", json={"name": "שירה כהן-לוי"})
+    assert r.status_code == 200 and r.json()["name"] == "שירה כהן-לוי"
+
+
+def test_names_must_be_unique_and_not_empty():
+    c = as_manager(TestClient(app))
+    a = _add(c, "תמר ישראלי")
+    assert c.post("/api/surveyors", json={"name": "תמר   ישראלי"}).status_code == 409
+    assert c.post("/api/surveyors", json={"name": "   "}).status_code == 400
+    b = _add(c, "רון ישראלי")
+    assert c.patch(f"/api/surveyors/{b['id']}", json={"name": "תמר ישראלי"}).status_code == 409
+    assert c.patch(f"/api/surveyors/{a['id']}", json={"name": "תמר ישראלי"}).status_code == 200  # its own name is fine
+    assert c.patch("/api/surveyors/99999", json={"name": "x"}).status_code == 404
+
+
+def test_inactive_surveyor_cant_be_assigned_or_get_a_login():
+    c = as_manager(TestClient(app))
+    s = _add(c, "גל מושבת")
+    rid = _round(c, "השבתה")
+    c.patch(f"/api/surveyors/{s['id']}", json={"active": False})
+    r = c.put(f"/api/rounds/{rid}/assignments", json={"רחביה": s["id"]})
+    assert r.status_code == 400 and "מושבת" in r.json()["detail"]
+    r = c.post("/api/users", json={"username": "gal", "full_name": "גל", "password": SURVEYOR_PASSWORD,
+                                   "role": "surveyor", "surveyor_id": s["id"]})
+    assert r.status_code == 400
+    # active again: both work
+    c.patch(f"/api/surveyors/{s['id']}", json={"active": True})
+    assert c.put(f"/api/rounds/{rid}/assignments", json={"רחביה": s["id"]}).status_code == 200
+
+
+def test_existing_assignment_of_a_deactivated_surveyor_can_stay():
+    c = as_manager(TestClient(app))
+    s = _add(c, "דור עוזב")
+    rid = _round(c, "שיבוץ-קיים")
+    assert c.put(f"/api/rounds/{rid}/assignments", json={"רחביה": s["id"]}).status_code == 200
+    c.patch(f"/api/surveyors/{s['id']}", json={"active": False})
+    # saving the same assignment again (e.g. after changing another neighborhood) is allowed
+    assert c.put(f"/api/rounds/{rid}/assignments", json={"רחביה": s["id"]}).status_code == 200
+    assert c.put(f"/api/rounds/{rid}/assignments", json={"רחביה": None}).status_code == 200
+
+
+def test_delete_only_when_never_used():
+    c = as_manager(TestClient(app))
+    unused = _add(c, "חדש לגמרי")
+    r = c.delete(f"/api/surveyors/{unused['id']}")
+    assert r.status_code == 200
+    assert all(x["id"] != unused["id"] for x in c.get("/api/surveyors").json())
+
+    used = _add(c, "כבר שובץ")
+    rid = _round(c, "בשימוש")
+    c.put(f"/api/rounds/{rid}/assignments", json={"רחביה": used["id"]})
+    assert next(x for x in c.get("/api/surveyors").json() if x["id"] == used["id"])["in_use"] is True
+    r = c.delete(f"/api/surveyors/{used['id']}")
+    assert r.status_code == 409 and "להשבית" in r.json()["detail"]
+
+    with_login = _add(c, "עם משתמש")
+    assert c.post("/api/users", json={"username": "withlogin", "full_name": "עם משתמש", "password": SURVEYOR_PASSWORD,
+                                      "role": "surveyor", "surveyor_id": with_login["id"]}).status_code == 200
+    listed = next(x for x in c.get("/api/surveyors").json() if x["id"] == with_login["id"])
+    assert listed["username"] == "withlogin" and listed["in_use"] is True
+    assert c.delete(f"/api/surveyors/{with_login['id']}").status_code == 409
+
+
+def test_surveyor_management_needs_manager():
+    assert TestClient(app).post("/api/surveyors", json={"name": "x"}).status_code == 401
+    c = as_manager(TestClient(app))
+    s = _add(c, "בודק הרשאות")
+    c.post("/api/users", json={"username": "permcheck", "full_name": "בודק", "password": SURVEYOR_PASSWORD,
+                               "role": "surveyor", "surveyor_id": s["id"]})
+    sv = TestClient(app)
+    assert sv.post("/api/auth/login", json={"username": "permcheck", "password": SURVEYOR_PASSWORD}).status_code == 200
+    assert sv.post("/api/surveyors", json={"name": "x"}).status_code == 403
+    assert sv.patch(f"/api/surveyors/{s['id']}", json={"name": "x"}).status_code == 403
+    assert sv.delete(f"/api/surveyors/{s['id']}").status_code == 403
+
+
+def test_renamed_default_surveyor_does_not_come_back_on_restart():
+    """init_db used to add every missing default name on each start."""
+    path = os.path.join(tempfile.mkdtemp(), "restart.db")
+    db.init_db(path)
+    with sqlite3.connect(path) as conn:
+        conn.execute("UPDATE surveyors SET name = 'דנה כהן-שמיר' WHERE name = 'דנה כהן'")
+        conn.execute("DELETE FROM surveyors WHERE name = 'עומר שושן'")
+    db.init_db(path)
+    with sqlite3.connect(path) as conn:
+        names = [r[0] for r in conn.execute("SELECT name FROM surveyors ORDER BY id")]
+    assert "דנה כהן" not in names and "דנה כהן-שמיר" in names and "עומר שושן" not in names
+    assert len(names) == 6
+
+
+def test_seed_migration_matches_default_list():
+    sql = dict(load("sqlite"))["0007_surveyors_managed"]
+    for name in db.DEFAULT_SURVEYORS:
+        assert sql.count(f"'{name}'") == 2, name  # in the SELECT and in the NOT EXISTS check

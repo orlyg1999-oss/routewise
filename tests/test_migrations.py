@@ -144,7 +144,7 @@ def test_old_rounds_are_deleted_with_everything_in_them(conn):
     assert [r["id"] for r in delete_old_rounds(conn, 30, now)] == [old]
     for t in ("rounds", "properties", "assignments", "routes", "route_stops", "visit_events"):
         assert _count(conn, t) == 2, t
-    assert _count(conn, "surveyors") == 3
+    assert _count(conn, "surveyors") == 3 + len(db.DEFAULT_SURVEYORS)  # untouched (0007 seeds the defaults)
     with pytest.raises(ValueError):
         old_rounds(conn, 0)
 
