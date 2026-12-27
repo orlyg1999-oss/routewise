@@ -141,6 +141,9 @@ def set_assignments(rid: int, assignments: dict[str, int | None]):
     with get_conn() as conn:
         if _round(conn, rid)["status"] == "approved":
             raise HTTPException(409, "הסבב כבר אושר – אי אפשר לשנות שיבוץ")
+        known = {s["id"] for s in conn.execute("SELECT id FROM surveyors")}
+        if any(s and s not in known for s in assignments.values()):
+            raise HTTPException(400, "הסוקר לא נמצא")
         conn.execute("DELETE FROM assignments WHERE round_id = ?", (rid,))
         conn.executemany("INSERT INTO assignments(round_id, neighborhood, surveyor_id) VALUES (?,?,?)",
                          [(rid, h, s) for h, s in assignments.items() if s])
@@ -161,7 +164,7 @@ def approve(rid: int):
             # the route itself is built when the surveyor opens it, from where they stand
             conn.execute("INSERT INTO routes(round_id, surveyor_id, neighborhood) VALUES (?,?,?)",
                          (rid, a["surveyor_id"], a["neighborhood"]))
-        conn.execute("UPDATE rounds SET status = 'approved' WHERE id = ?", (rid,))
+        conn.execute("UPDATE rounds SET status = 'approved', approved_at = ? WHERE id = ?", (now(), rid))
     return get_round(rid)
 
 
