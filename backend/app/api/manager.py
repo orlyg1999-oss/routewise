@@ -37,10 +37,82 @@ def _active_round(conn, rid: int):
     return r
 
 
+# ---------- field surveyors: the manager adds, renames, deactivates and deletes them ----------
+def _surveyor_rows(conn, sid: int | None = None) -> list[dict]:
+    rows = conn.execute(f"""SELECT s.id, s.name, s.active,
+                                   (SELECT u.username FROM users u WHERE u.surveyor_id = s.id) AS username,
+                                   (SELECT COUNT(*) FROM routes rt WHERE rt.surveyor_id = s.id) AS routes,
+                                   (SELECT COUNT(*) FROM assignments a WHERE a.surveyor_id = s.id) AS assignments
+                            FROM surveyors s {"WHERE s.id = ?" if sid is not None else ""} ORDER BY s.id""",
+                        (sid,) if sid is not None else ()).fetchall()
+    return [{"id": r["id"], "name": r["name"], "active": bool(r["active"]), "username": r["username"],
+             # a surveyor who was ever assigned or has a login keeps their history: deactivate instead of deleting
+             "in_use": bool(r["username"] or r["routes"] or r["assignments"])} for r in rows]
+
+
+def _surveyor_name(conn, name: str, sid: int | None = None) -> str:
+    name = " ".join(name.split())
+    if not name:
+        raise HTTPException(400, "יש למלא את שם הסוקר")
+    if len(name) > 80:
+        raise HTTPException(400, "השם ארוך מדי")
+    for r in conn.execute("SELECT id, name FROM surveyors").fetchall():
+        if r["id"] != sid and r["name"].casefold() == name.casefold():
+            raise HTTPException(409, f"כבר יש סוקר בשם \"{name}\"")
+    return name
+
+
+def _surveyor(conn, sid: int) -> dict:
+    rows = _surveyor_rows(conn, sid)
+    if not rows:
+        raise HTTPException(404, "הסוקר לא נמצא")
+    return rows[0]
+
+
 @router.get("/surveyors")
 def surveyors():
     with get_conn() as conn:
-        return [dict(r) for r in conn.execute("SELECT id, name FROM surveyors ORDER BY id")]
+        return _surveyor_rows(conn)
+
+
+class SurveyorIn(BaseModel):
+    name: str
+
+
+class SurveyorPatch(BaseModel):
+    name: str | None = None
+    active: bool | None = None
+
+
+@router.post("/surveyors")
+def create_surveyor(body: SurveyorIn):
+    with get_conn() as conn:
+        cur = conn.execute("INSERT INTO surveyors(name, active) VALUES (?, 1)", (_surveyor_name(conn, body.name),))
+        return _surveyor(conn, cur.lastrowid)
+
+
+@router.patch("/surveyors/{sid}")
+def update_surveyor(sid: int, body: SurveyorPatch):
+    """Rename, deactivate or reactivate. Past rounds and reports show the current name."""
+    with get_conn() as conn:
+        _surveyor(conn, sid)
+        if body.name is not None:
+            conn.execute("UPDATE surveyors SET name = ? WHERE id = ?", (_surveyor_name(conn, body.name, sid), sid))
+        if body.active is not None:
+            conn.execute("UPDATE surveyors SET active = ? WHERE id = ?", (1 if body.active else 0, sid))
+        return _surveyor(conn, sid)
+
+
+@router.delete("/surveyors/{sid}")
+def delete_surveyor(sid: int):
+    """Only a surveyor who was never used (no login, assignment or route); otherwise deactivate."""
+    with get_conn() as conn:
+        s = _surveyor(conn, sid)
+        if s["in_use"]:
+            raise HTTPException(409, f"ל\"{s['name']}\" יש היסטוריה במערכת (משתמש, שיבוץ או מסלולים), "
+                                     "ולכן אי אפשר למחוק. אפשר להשבית במקום זה")
+        conn.execute("DELETE FROM surveyors WHERE id = ?", (sid,))
+    return {"ok": True, "id": sid, "name": s["name"]}
 
 
 @router.get("/rounds")
@@ -161,9 +233,15 @@ def set_assignments(rid: int, assignments: dict[str, int | None]):
     with get_conn() as conn:
         if _active_round(conn, rid)["status"] == "approved":
             raise HTTPException(409, "הסבב כבר אושר – אי אפשר לשנות שיבוץ")
-        known = {s["id"] for s in conn.execute("SELECT id FROM surveyors")}
+        known = {s["id"]: s for s in conn.execute("SELECT id, name, active FROM surveyors")}
         if any(s and s not in known for s in assignments.values()):
             raise HTTPException(400, "הסוקר לא נמצא")
+        # an inactive surveyor can't get a new neighborhood, but an existing assignment may stay
+        current = {a["neighborhood"]: a["surveyor_id"] for a in
+                   conn.execute("SELECT neighborhood, surveyor_id FROM assignments WHERE round_id = ?", (rid,))}
+        for hood, s in assignments.items():
+            if s and not known[s]["active"] and current.get(hood) != s:
+                raise HTTPException(400, f"הסוקר \"{known[s]['name']}\" מושבת, ואי אפשר לשבץ אותו")
         conn.execute("DELETE FROM assignments WHERE round_id = ?", (rid,))
         conn.executemany("INSERT INTO assignments(round_id, neighborhood, surveyor_id) VALUES (?,?,?)",
                          [(rid, h, s) for h, s in assignments.items() if s])
@@ -224,7 +302,10 @@ class DuplicateIn(BaseModel):
 
 @router.post("/rounds/{rid}/duplicate")
 def duplicate_round(rid: int, body: DuplicateIn):
-    """A new, unapproved round with the same properties, weights and assignments. No routes or visits."""
+    """A new, unapproved round with the same properties, weights and assignments. No routes or visits.
+
+    Assignments of a surveyor who is inactive now are left out: the copy must not send a route to them.
+    """
     with get_conn() as conn:
         r = _round(conn, rid)
         name = (body.name or "").strip() or f"{r['name']} (עותק)"
@@ -236,7 +317,10 @@ def duplicate_round(rid: int, body: DuplicateIn):
         conn.executemany(
             "INSERT INTO properties(round_id, ext_id, address, neighborhood, lat, lon, data_json) VALUES (?,?,?,?,?,?,?)",
             [(new_id, p["ext_id"], p["address"], p["neighborhood"], p["lat"], p["lon"], p["data_json"]) for p in props])
-        assigns = conn.execute("SELECT neighborhood, surveyor_id FROM assignments WHERE round_id = ?", (rid,)).fetchall()
+        # only active surveyors: an inactive one can't get a new neighborhood (set_assignments refuses it too)
+        assigns = conn.execute("""SELECT a.neighborhood, a.surveyor_id FROM assignments a
+                                  JOIN surveyors s ON s.id = a.surveyor_id
+                                  WHERE a.round_id = ? AND s.active = 1""", (rid,)).fetchall()
         conn.executemany("INSERT INTO assignments(round_id, neighborhood, surveyor_id) VALUES (?,?,?)",
                          [(new_id, a["neighborhood"], a["surveyor_id"]) for a in assigns])
         _score(conn, new_id, jloads(r["criteria_json"], []))
