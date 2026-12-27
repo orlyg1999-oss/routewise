@@ -67,8 +67,11 @@ def _create_user(conn, body: NewUserIn) -> dict:
     if body.role == "surveyor":
         if body.surveyor_id is None:
             raise HTTPException(400, "יש לבחור לאיזה סוקר שייך המשתמש")
-        if not conn.execute("SELECT id FROM surveyors WHERE id = ?", (body.surveyor_id,)).fetchone():
+        s = conn.execute("SELECT active FROM surveyors WHERE id = ?", (body.surveyor_id,)).fetchone()
+        if not s:
             raise HTTPException(400, "הסוקר לא נמצא")
+        if not s["active"]:
+            raise HTTPException(400, "הסוקר מושבת. כדי ליצור לו משתמש צריך קודם להפעיל אותו")
         if conn.execute("SELECT id FROM users WHERE surveyor_id = ?", (body.surveyor_id,)).fetchone():
             raise HTTPException(409, "לסוקר הזה כבר יש משתמש")
         surveyor_id = body.surveyor_id

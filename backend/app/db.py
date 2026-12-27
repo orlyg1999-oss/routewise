@@ -54,6 +54,7 @@ def _pg_schema(schema: str) -> str:
 
 
 # The department has 7 field surveyors (corrected PDR). Not to be confused with the ~7 visits per surveyor per day.
+# Seeded once by migrations/0008_surveyors_managed.sql (keep the two lists the same); then managed on the manager screen.
 DEFAULT_SURVEYORS = ["דנה כהן", "יוסי לוי", "מיכל אברהם", "אבי מזרחי", "רונית פרץ", "נועה ביטון", "עומר שושן"]
 
 
@@ -250,16 +251,15 @@ def is_postgres(conn) -> bool:
 
 
 def init_db(path: str | None = None) -> None:
-    """Bring the database to the latest schema (backend/migrations/) and seed the surveyors."""
+    """Bring the database to the latest schema (backend/migrations/).
+
+    The default surveyors are added once, by migration 0008. After that the manager manages them
+    on the manager screen, so a renamed or deleted surveyor does not come back on the next start.
+    """
     from .migrate import migrate  # imported here because migrate.py imports this module
 
     with get_conn(path) as conn:
         migrate(conn)
-        # add any default surveyor that is missing, so databases seeded with an older list catch up
-        existing = {r["name"] for r in conn.execute("SELECT name FROM surveyors").fetchall()}
-        missing = [(n,) for n in DEFAULT_SURVEYORS if n not in existing]
-        if missing:
-            conn.executemany("INSERT INTO surveyors(name) VALUES (?)", missing)
 
 
 @contextmanager
