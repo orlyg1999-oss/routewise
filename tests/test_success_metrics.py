@@ -178,3 +178,102 @@ def test_metrics_math():
     t = round_metrics([{**r, "done": 3}, {**route_metrics([], 0), "done": 0}])
     assert t["debt_per_surveyor_day"] == 750 and t["adoption"] is None and t["adoption_routes"] == 0
     assert round_metrics([])["debt_per_surveyor_day"] is None
+
+
+# ---- part B: the surveyor's answer, through the phone's mark queue ----
+import json  # noqa: E402
+import re  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+import pytest  # noqa: E402
+
+FRONT = Path(__file__).resolve().parent.parent / "frontend"
+node = pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
+
+
+def test_route_shows_the_answer_but_not_the_amount():
+    mgr, s, rid, route, stops = _setup("gap8")
+    _mark(s, route, stops[0], "done")
+    r = _gap(s, route, stops[0], True)
+    body = r.json()
+    # the answer comes back as a whole route, like a mark: the phone's queue takes only that as "sent"
+    assert isinstance(body["stops"], list) and body["gap"] is True
+    mgr.put(f"/api/routes/{route}/stops/{stops[0]}/debt", json={"amount": 300})
+    view = {x["property_id"]: x for x in s.get(f"/api/routes/{route}").json()["stops"]}
+    assert view[stops[0]]["gap"] is True and view[stops[1]]["gap"] is None
+    assert all(k not in view[stops[0]] for k in ("debt_amount", "gap_found", "gap_at"))
+
+
+def test_queue_replay_done_then_answer_sent_twice_after_a_lost_reply():
+    """What mark-queue.js sends: "done" with its id and time, then the answer with its time. A lost reply makes
+    the phone send the answer again; the result is the same."""
+    from datetime import datetime, timezone
+    mgr, s, rid, route, stops = _setup("gap9")
+    ts = datetime.now(timezone.utc).isoformat()
+    assert s.post(f"/api/routes/{route}/stops/{stops[0]}",
+                  json={"action": "done", "reason": None, "client_mark_id": "mark-abcdef12", "client_ts": ts}).status_code == 200
+    for _ in range(2):
+        r = s.post(f"/api/routes/{route}/stops/{stops[0]}/gap", json={"found": True, "client_ts": ts})
+        assert r.status_code == 200 and r.json()["gap"] is True
+    _, rep = _report(mgr, rid)
+    assert rep["gaps_yes"] == 1 and rep["gaps_unanswered"] == 0
+    assert s.post(f"/api/routes/{route}/stops/{stops[0]}/gap", json={"found": True, "client_ts": "bad"}).status_code == 400
+
+
+def test_the_page_asks_through_the_queue():
+    js = (FRONT / "surveyor.js").read_text(encoding="utf-8")
+    q = (FRONT / "mark-queue.js").read_text(encoding="utf-8")
+    assert '"gap_yes", "gap_no"' in q and "/gap" in q
+    assert 'case "gap_yes": return act("gap_yes", pid);' in js and 'case "gap_no": return act("gap_no", pid);' in js
+    assert "נמצא פער?" in js and "gapQuestion()" in js
+
+
+def _run_queue_js(body):
+    prelude = "const Q = require(process.argv[1]); const out = (v) => process.stdout.write(JSON.stringify(v));"
+    code = prelude + "(async () => {" + body + "})().catch((e) => { console.error(e); process.exit(1); });"
+    r = subprocess.run(["node", "-e", code, str(FRONT / "mark-queue.js")], capture_output=True, text=True,
+                       encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+@node
+def test_queue_sends_the_answer_to_the_gap_endpoint():
+    got = _run_queue_js("""
+      const calls = [];
+      const fetchFn = async (url, init) => { calls.push([url, JSON.parse(init.body)]);
+        return { ok: true, redirected: false, json: async () => ({ id: 1, stops: [], counts: {} }) }; };
+      const send = Q.httpSender(fetchFn);
+      await send({ id: 'a1b2c3d4e5', routeId: 1, propertyId: 9, action: 'gap_yes', ts: 'T1' });
+      await send({ id: 'a1b2c3d4e6', routeId: 1, propertyId: 9, action: 'gap_no', ts: 'T2' });
+      await send({ id: 'a1b2c3d4e7', routeId: 1, propertyId: 9, action: 'done', ts: 'T0' });
+      out(calls);
+    """)
+    assert got[0] == ["/api/routes/1/stops/9/gap", {"found": True, "client_ts": "T1"}]
+    assert got[1] == ["/api/routes/1/stops/9/gap", {"found": False, "client_ts": "T2"}]
+    assert got[2][0] == "/api/routes/1/stops/9" and got[2][1]["action"] == "done"
+
+
+@node
+def test_waiting_answer_shows_on_a_done_stop_only():
+    got = _run_queue_js("""
+      const route = { id: 1, stops: [
+        { property_id: 1, seq: 1, status: 'pending', gap: null },
+        { property_id: 2, seq: 2, status: 'pending', gap: null },
+        { property_id: 3, seq: 3, status: 'done', gap: true } ] };
+      const items = [
+        { routeId: 1, propertyId: 1, action: 'done', ts: 'T1', state: 'waiting' },
+        { routeId: 1, propertyId: 1, action: 'gap_no', ts: 'T2', state: 'waiting' },
+        { routeId: 1, propertyId: 2, action: 'gap_yes', ts: 'T3', state: 'waiting' },   // not done: ignored
+        { routeId: 1, propertyId: 3, action: 'undo', ts: 'T4', state: 'waiting' } ];   // undo drops the answer
+      const v = Q.applyQueued(route, items);
+      out(v.stops.map((s) => [s.property_id, s.status, s.gap]));
+    """)
+    assert sorted(got) == [[1, "done", False], [2, "pending", None], [3, "pending", None]]
+
+
+def test_answer_texts_do_not_address_one_gender():
+    text = (FRONT / "surveyor.js").read_text(encoding="utf-8")
+    assert not re.search(r"(?<![א-ת])ת[א-ת]{1,7}י(?![א-ת])", text)

@@ -128,6 +128,9 @@ def get_route(rid: int, user: dict = Depends(current_user)):
         for s in stops:
             d = dict(s)
             d["info"] = jloads(d.pop("data_json")).get("info", {})
+            d["gap"] = gap_answer(d)  # "was a gap found?" for the current "done": True / False / None
+            for k in ("gap_found", "gap_at", "debt_amount"):
+                d.pop(k, None)        # the amount is the manager's, from the paper form
             out.append(d)
         pending = [s for s in out if s["status"] == "pending"]
         stats = None
@@ -268,4 +271,5 @@ def answer_gap(rid: int, pid: int, g: GapIn, user: dict = Depends(current_user))
                                debt_amount = CASE WHEN ? = 1 THEN debt_amount ELSE NULL END
                         WHERE route_id = ? AND property_id = ?""", (found, gap_at, found, rid, pid))
         updated = conn.execute("SELECT * FROM route_stops WHERE route_id = ? AND property_id = ?", (rid, pid)).fetchone()
-    return {"ok": True, "property_id": pid, "gap": gap_answer(updated)}
+    # the whole route, like a mark: the phone's queue (mark-queue.js) takes only a route as "the server has it"
+    return {**get_route(rid, user), "property_id": pid, "gap": gap_answer(updated)}
