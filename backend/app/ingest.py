@@ -12,6 +12,37 @@ HOOD_COLS = {"שכונה", "neighborhood"}
 LAT_COLS = {"lat", "latitude", "קו רוחב"}
 LON_COLS = {"lon", "lng", "longitude", "קו אורך"}
 
+# Upload limits, checked before any row is processed, so a big file gets a clear answer at once
+# instead of a request that hangs. Geocoding is the slow part: Nominatim allows 1 address per second.
+MAX_UPLOAD_MB = 5
+MAX_ROWS = 2000
+MAX_GEOCODE_ROWS = 300
+
+
+def upload_limits() -> dict:
+    return {"max_mb": MAX_UPLOAD_MB, "max_rows": MAX_ROWS, "max_geocode_rows": MAX_GEOCODE_ROWS}
+
+
+def check_limits(headers: list[str], data: list[list]) -> None:
+    """Raise ValueError (with a Hebrew message) when the file is too big to process right away."""
+    if len(data) > MAX_ROWS:
+        raise ValueError(f"בקובץ יש {len(data):,} שורות, והמקסימום הוא {MAX_ROWS:,}. "
+                         "כדאי לפצל אותו לכמה סבבים, למשל לפי שכונה")
+    idx_lat, idx_lon = _find(headers, LAT_COLS), _find(headers, LON_COLS)
+
+    def has_location(r):
+        try:
+            return all(i is not None and i < len(r) and to_number(r[i]) is not None for i in (idx_lat, idx_lon))
+        except ValueError:
+            return False
+
+    no_location = sum(1 for r in data if not has_location(r))
+    if no_location > MAX_GEOCODE_ROWS:
+        minutes = -(-no_location // 60)
+        raise ValueError(f"ל-{no_location:,} שורות אין קואורדינטות (lat, lon). איתור המיקום שלהן לפי הכתובת "
+                         f"היה לוקח כ-{minutes} דקות. המקסימום הוא {MAX_GEOCODE_ROWS} שורות כאלה. "
+                         "כדאי להוסיף לקובץ עמודות lat ו-lon")
+
 
 def read_table(filename: str, content: bytes) -> tuple[list[str], list[list]]:
     """Return headers and data rows from .xlsx or .csv bytes."""

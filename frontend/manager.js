@@ -58,10 +58,22 @@ async function selectRound(id) {
 }
 
 // ---------- 1. upload ----------
+let uploadLimits = null;
+api("/api/upload-limits").then((l) => {
+  uploadLimits = l;
+  $("uploadLimits").textContent = `מגבלות: קובץ עד ${l.max_mb}MB, עד ${nf.format(l.max_rows)} שורות, ` +
+    `ועד ${nf.format(l.max_geocode_rows)} שורות בלי lat/lon (המיקום שלהן מאותר לפי הכתובת, כשנייה לכל כתובת).`;
+}).catch(() => {});
+
 $("uploadForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = $("fileInput").files[0];
   if (!f) return;
+  // checked here too, so a big file is refused before it is sent
+  if (uploadLimits && f.size > uploadLimits.max_mb * 1024 * 1024) {
+    return toast(`הקובץ גדול מדי (${(f.size / 1024 / 1024).toFixed(1)}MB). הגודל המקסימלי הוא ${uploadLimits.max_mb}MB. ` +
+      "כדאי לפצל אותו לכמה סבבים, למשל לפי שכונה", true);
+  }
   const fd = new FormData();
   fd.append("name", $("roundName").value);
   fd.append("file", f);

@@ -9,6 +9,10 @@
 	encode gzip
 
 	handle /api/* {
+		# Above the backend's 5MB upload limit (multipart adds a little), so the backend gives the Hebrew message.
+		request_body {
+			max_size 6MB
+		}
 		reverse_proxy {$BACKEND_URL} {
 			header_up X-Forwarded-Proto https
 		}
