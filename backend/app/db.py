@@ -117,6 +117,12 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
     user_id INTEGER NOT NULL,
     expires_at TEXT NOT NULL                       -- UTC ISO, compared as text
 );
+CREATE TABLE IF NOT EXISTS login_attempts (
+    username TEXT PRIMARY KEY,                     -- as typed (lower-case), also for names that don't exist
+    failures INTEGER NOT NULL,                     -- failed logins in a row
+    last_failed_at TEXT NOT NULL,                  -- UTC ISO
+    locked_until TEXT                              -- UTC ISO; logins are refused until then
+);
 """
 
 # Tables whose `id` is generated, so an INSERT into them should report the new id.

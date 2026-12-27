@@ -4,8 +4,9 @@ import os
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from ..auth import (COOKIE, MIN_PASSWORD, ROLES, SESSION_HOURS, authenticate, current_user,
-                    end_session, end_user_sessions, hash_password, public_user, require_manager,
+from ..auth import (COOKIE, LOCK_MINUTES, MAX_FAILED_LOGINS, MIN_PASSWORD, ROLES, SESSION_HOURS,
+                    authenticate, clear_failed_logins, current_user, end_session, end_user_sessions,
+                    hash_password, lock_seconds_left, public_user, record_failed_login, require_manager,
                     start_session, _utc)
 from ..db import get_conn
 
@@ -89,14 +90,32 @@ def setup_first_manager(body: NewUserIn, response: Response):
     return user
 
 
+def _locked_message(seconds: int) -> str:
+    minutes = max(1, -(-seconds // 60))
+    return (f"החשבון ננעל זמנית אחרי {MAX_FAILED_LOGINS} ניסיונות כושלים. "
+            f"אפשר לנסות שוב בעוד {minutes} דקות, או לבקש מהמנהל לאפס את הסיסמה.")
+
+
 @router.post("/auth/login")
 def login(body: LoginIn, response: Response):
+    # Raise only after the `with` block: an exception inside it rolls back, and the failure count must be saved.
     with get_conn() as conn:
-        u = authenticate(conn, body.username, body.password)
-        if not u:
-            raise HTTPException(401, "שם משתמש או סיסמה שגויים")
-        _set_cookie(response, start_session(conn, u["id"]))
-        return public_user(u)
+        locked = lock_seconds_left(conn, body.username)
+        if not locked:
+            u = authenticate(conn, body.username, body.password)
+            if u:
+                clear_failed_logins(conn, body.username)
+                _set_cookie(response, start_session(conn, u["id"]))
+                return public_user(u)
+            failures = record_failed_login(conn, body.username)
+            locked = lock_seconds_left(conn, body.username)
+    if locked:
+        raise HTTPException(429, _locked_message(locked), headers={"Retry-After": str(locked)})
+    left = MAX_FAILED_LOGINS - failures
+    msg = "שם משתמש או סיסמה שגויים"
+    if left <= 2:
+        msg += f". נשארו {left} ניסיונות לפני נעילה ל-{LOCK_MINUTES} דקות"
+    raise HTTPException(401, msg)
 
 
 @router.post("/auth/logout")
@@ -117,10 +136,13 @@ def me(user: dict = Depends(current_user)):
 @router.get("/users")
 def list_users(_: dict = Depends(require_manager)):
     with get_conn() as conn:
-        rows = conn.execute("""SELECT u.*, s.name AS surveyor_name FROM users u
+        rows = conn.execute("""SELECT u.*, s.name AS surveyor_name, a.locked_until FROM users u
                                LEFT JOIN surveyors s ON s.id = u.surveyor_id
+                               LEFT JOIN login_attempts a ON a.username = u.username
                                ORDER BY u.role, u.full_name""").fetchall()
-        return [{**public_user(r), "surveyor_name": r["surveyor_name"]} for r in rows]
+        now = _utc()
+        return [{**public_user(r), "surveyor_name": r["surveyor_name"],
+                 "locked": bool(r["locked_until"] and r["locked_until"] > now)} for r in rows]
 
 
 @router.post("/users")
@@ -144,6 +166,7 @@ def update_user(uid: int, body: UserPatch, me: dict = Depends(require_manager)):
         if body.password is not None:
             _check_password(body.password)
             conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(body.password), uid))
+            clear_failed_logins(conn, u["username"])  # a password reset also lifts a lockout
             if uid != me["id"]:
                 end_user_sessions(conn, uid)
         return public_user(conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone())

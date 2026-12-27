@@ -5,6 +5,7 @@ Roles: `manager` (assessment manager, sees everything) and `surveyor` (linked to
 """
 import hashlib
 import hmac
+import math
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -16,6 +17,11 @@ COOKIE = "rw_session"
 SESSION_HOURS = 12
 ROLES = {"manager", "surveyor"}
 MIN_PASSWORD = 8
+# Brute-force guard: after this many failed logins in a row, the username is locked for LOCK_MINUTES.
+MAX_FAILED_LOGINS = 5
+LOCK_MINUTES = 15
+
+_UTC_FMT = "%Y-%m-%dT%H:%M:%S"
 
 _SCRYPT = {"n": 2**14, "r": 8, "p": 1}
 
@@ -42,7 +48,7 @@ _DUMMY_HASH = hash_password(secrets.token_hex(8))
 
 
 def _utc(dt: datetime | None = None) -> str:
-    return (dt or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%S")
+    return (dt or datetime.now(timezone.utc)).strftime(_UTC_FMT)
 
 
 def _token_hash(token: str) -> str:
@@ -62,6 +68,49 @@ def authenticate(conn, username: str, password: str):
     if not verify_password(password, u["password_hash"]) or not u["active"]:
         return None
     return u
+
+
+def _parse_utc(s: str) -> datetime:
+    return datetime.strptime(s, _UTC_FMT).replace(tzinfo=timezone.utc)
+
+
+def _norm(username: str) -> str:
+    return username.strip().lower()
+
+
+def lock_seconds_left(conn, username: str) -> int:
+    """How long this username is still locked out of login (0 = not locked)."""
+    row = conn.execute("SELECT locked_until FROM login_attempts WHERE username = ?", (_norm(username),)).fetchone()
+    if not row or not row["locked_until"]:
+        return 0
+    left = (_parse_utc(row["locked_until"]) - datetime.now(timezone.utc)).total_seconds()
+    return max(0, math.ceil(left))
+
+
+def record_failed_login(conn, username: str) -> int:
+    """Count one failed login and lock the username once it reaches MAX_FAILED_LOGINS.
+
+    Failures older than LOCK_MINUTES no longer count, so the count also starts over after a lock ends.
+    Unknown usernames are counted too, so the answer doesn't reveal which usernames exist.
+    Returns the number of failures in a row.
+    """
+    name, now = _norm(username), datetime.now(timezone.utc)
+    conn.execute("DELETE FROM login_attempts WHERE last_failed_at < ?", (_utc(now - timedelta(days=1)),))
+    row = conn.execute("SELECT failures, last_failed_at FROM login_attempts WHERE username = ?", (name,)).fetchone()
+    recent = row and _parse_utc(row["last_failed_at"]) > now - timedelta(minutes=LOCK_MINUTES)
+    failures = row["failures"] + 1 if recent else 1
+    locked_until = _utc(now + timedelta(minutes=LOCK_MINUTES)) if failures >= MAX_FAILED_LOGINS else None
+    if row:
+        conn.execute("UPDATE login_attempts SET failures = ?, last_failed_at = ?, locked_until = ? WHERE username = ?",
+                     (failures, _utc(now), locked_until, name))
+    else:
+        conn.execute("INSERT INTO login_attempts(username, failures, last_failed_at, locked_until) VALUES (?, ?, ?, ?)",
+                     (name, failures, _utc(now), locked_until))
+    return failures
+
+
+def clear_failed_logins(conn, username: str) -> None:
+    conn.execute("DELETE FROM login_attempts WHERE username = ?", (_norm(username),))
 
 
 def start_session(conn, user_id: int) -> str:
