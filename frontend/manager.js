@@ -307,7 +307,7 @@ $("approveBtn").addEventListener("click", async () => {
 // ---------- 6. live dashboard ----------
 const LIVE_MS = 15000;
 const LIVE_STATUS = {
-  active: ["בעבודה", "ok"], idle: ["לא פעיל", "warn"], finished: ["סיים", "ok"], not_opened: ["טרם נפתח", "muted"],
+  active: ["בעבודה", "ok"], idle: ["אין עדכון", "warn"], finished: ["סיים", "ok"], not_opened: ["טרם נפתח", "muted"],
 };
 const STOP_COLOR = { pending: "#1f5fbf", done: "#1a7f4b", not_done: "#98a2b3" };
 const live = { timer: null, paused: false, map: null, layer: null, fitted: false, round: null, last: null };
