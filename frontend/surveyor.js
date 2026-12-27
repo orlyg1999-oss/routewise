@@ -1,13 +1,20 @@
 // Surveyor screen: one-hand, glanceable. Next property on top, then list / map.
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-const S = { route: null, map: null, layer: null, showReasons: false };
+// S.base is the route as the server last told us; S.route is what the surveyor sees: S.base plus the marks that
+// are still waiting on the phone to be sent (see mark-queue.js).
+const S = { route: null, base: null, q: null, map: null, layer: null, showReasons: false, lockUntil: 0, pressed: {}, bgSent: 0 };
 const REASONS = [["locked", "נעול"], ["no_answer", "אין מענה"], ["refused", "סירוב"], ["other", "אחר"]];
 const REASON_LABEL = Object.fromEntries(REASONS);
 
 async function init() {
   const me = await requireUser();
-  $("logoutBtn").onclick = logout;
+  startQueue(me);
+  $("logoutBtn").onclick = () => {
+    const n = S.q.waiting().length;
+    if (n && !confirm(`יש ${n} סימונים שעדיין לא נשלחו. הם יישמרו בטלפון ויישלחו בכניסה הבאה. לצאת בכל זאת?`)) return;
+    logout();
+  };
   // A surveyor always works as themselves; only a manager may pick a surveyor.
   if (me.role !== "manager" && params.get("surveyor") !== String(me.surveyor_id)) {
     params.set("surveyor", me.surveyor_id);
@@ -63,10 +70,11 @@ async function openRoute(rid) {
     toast("בונה מסלול מהמיקום שלך…");
     r = await api(`/api/routes/${rid}/open`, { json: await getPosition() });
   }
-  S.route = r;
+  setBase(r);
   show("routeView");
   $("whoami").textContent = `שכונת ${r.neighborhood}`;
   render();
+  S.q.flush(); // marks saved earlier on this phone, if any
 }
 
 function startNote() {
@@ -78,13 +86,15 @@ function startNote() {
 }
 
 async function reroute() {
+  // The server does not know about marks that are still waiting, so it would re-order stops that are already done.
+  if (S.q.waiting().length) return toast("יש סימונים שעדיין לא נשלחו. אפשר לבנות מסלול מחדש אחרי שיישלחו", true);
   const btn = $("rerouteBtn");
   btn.disabled = true;
   btn.textContent = "מאתר את המיקום שלך…";
   try {
     const pos = await getPosition();
     if (pos.lat === undefined) throw new Error("המיקום שלך לא זמין. צריך לאפשר לדפדפן גישה למיקום ולנסות שוב");
-    S.route = await api(`/api/routes/${S.route.id}/reroute`, { json: pos });
+    setBase(await api(`/api/routes/${S.route.id}/reroute`, { json: pos }));
     S.showReasons = false;
     S.fitted = false;
     render();
@@ -102,6 +112,7 @@ $("rerouteBtn").onclick = reroute;
 // (which also offers "save as PDF"). The sheet is shown only by @media print in style.css.
 async function printRoute() {
   const r = S.route;
+  if (!r) return toast("המסלול עדיין לא נטען. אפשר להדפיס כשהוא מופיע על המסך", true);
   // The route itself has no round name; the surveyor's route list does. Printing still works without it.
   let roundName = "";
   try {
@@ -133,6 +144,21 @@ function render() {
   renderNext();
   renderList();
   if (S.map) renderMap();
+  lockButtonsBriefly();
+}
+
+// For a moment after a mark the buttons are off, so a double tap cannot mark the next property by mistake.
+function lockButtonsBriefly() {
+  const left = S.lockUntil - Date.now();
+  clearTimeout(S.lockTimer);
+  if (left <= 0) return;
+  document.querySelectorAll("button[data-act]").forEach((b) => { b.disabled = true; });
+  S.lockTimer = setTimeout(() => {
+    render();
+    if (S.route && (!document.activeElement || document.activeElement === document.body)) {
+      $("nextCard").querySelector("button[data-act=done]")?.focus({ preventScroll: true });
+    }
+  }, left + 20);
 }
 
 function navLinks(s) {
@@ -177,9 +203,10 @@ function renderList() {
     const sub = s.status === "done" ? `בוצע ${fmtTime(s.updated_at)}`
       : s.status === "not_done" ? `לא בוצע · ${REASON_LABEL[s.reason] || ""}`
       : `ערך צפוי ${money(s.score)}${s.skips ? " · דילגת" : ""}`;
-    return `<div class="stop ${s.status} ${s.property_id === nextId ? "is-next" : ""}">
+    const waiting = s.queued ? ` <span class="queued-tag">ממתין לשליחה</span>` : "";
+    return `<div class="stop ${s.status} ${s.property_id === nextId ? "is-next" : ""} ${s.queued ? "queued" : ""}">
       <div class="n">${label}</div>
-      <div class="a"><b>${esc(s.address)}</b><small>${sub}</small></div>
+      <div class="a"><b>${esc(s.address)}</b><small>${sub}${waiting}</small></div>
       ${!isPending ? `<button data-act="undo" data-pid="${s.property_id}">ביטול</button>` : ""}
     </div>`;
   }).join("");
@@ -213,36 +240,119 @@ function renderMap() {
   setTimeout(() => S.map.invalidateSize(), 30);
 }
 
-// A unique id for each press of a mark button. If the same mark is sent again (a retry, or a double tap that
-// got through), the server records it once. randomUUID needs HTTPS or localhost, so fall back to random text.
-function newMarkId() {
-  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
-  return "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+// ---------- marks: saved on the phone first, then sent (works without reception) ----------
+
+function startQueue(me) {
+  let storage = null;
+  try { storage = window.localStorage; } catch (e) { /* blocked: the queue keeps marks until the page is closed */ }
+  S.q = MarkQueue.createMarkQueue({
+    userId: me.id, storage, send: MarkQueue.httpSender((...a) => window.fetch(...a)),
+    onChange: () => { refreshView(); renderSync(); },
+    onResult: onMarkResult,
+    onBlocked: (kind) => {
+      if (S.blockedToast === kind) return;  // once per stretch without a connection
+      S.blockedToast = kind;
+      toast(kind === "auth" ? "צריך להיכנס מחדש כדי לשלוח את הסימונים. הם שמורים בטלפון"
+        : "אין קליטה. הסימון נשמר בטלפון ויישלח כשהחיבור יחזור", true);
+    },
+    onIdle: () => {
+      S.blockedToast = null;
+      // a refused mark has its own message, which this one must not cover
+      // every mark that went out counts, the one just pressed too
+      const msg = MarkQueue.batchNotice({ sent: S.bgSent, shownOwn: S.shownOwn, hadReject: S.hadReject });
+      if (msg) toast(msg);
+      S.bgSent = 0; S.shownOwn = false;
+      S.hadReject = false;
+    },
+  });
+  // Try again when the connection is back or the surveyor returns to the screen.
+  window.addEventListener("online", () => S.q.flush());
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && S.q.waiting().length) S.q.flush(); });
+  renderSync();
 }
 
+// What the server said about one sent mark.
+function onMarkResult(item, res) {
+  if (res.kind === "sent") {
+    const r = res.body;
+    S.blockedToast = null;
+    if (S.base && item.routeId === S.base.id) {
+      const { mark_result, ...route } = r;
+      S.base = route;
+    }
+    const mine = S.pressed[item.id];
+    delete S.pressed[item.id];
+    S.bgSent += 1;
+    S.shownOwn = true;
+    if (res.mark_result === "duplicate") toast("הסימון כבר נקלט");
+    else if (res.mark_result === "stale") toast("קיים סימון חדש יותר לנכס הזה, לכן הסימון הישן לא נשמר");
+    else if (mine) toast({ done: "סומן כבוצע", not_done: "סומן כלא בוצע", skip: "הנכס הועבר לסוף הרשימה", undo: "הסימון בוטל" }[mine]);
+    else S.shownOwn = false;
+  } else {
+    delete S.pressed[item.id];
+    S.hadReject = true;
+    toast("סימון לא נשלח: " + res.error, true);
+  }
+}
+
+function setBase(route) {
+  S.base = route;
+  refreshView();
+}
+
+// S.route = what the server knows + the marks still waiting on this phone
+function refreshView() {
+  if (!S.base) return;
+  const view = MarkQueue.applyQueued(S.base, S.q.waiting());
+  const sig = JSON.stringify(view);
+  if (sig === S.sig) return; // nothing changed on screen: no redraw, so focus and scroll stay where they are
+  S.sig = sig;
+  S.route = view;
+  if ($("routeView").classList.contains("hidden")) return;
+  const a = document.activeElement, keep = a && a.closest && a.closest("#nextCard") ? a.dataset.act : null;
+  render();
+  if (keep) $("nextCard").querySelector(`button[data-act=${keep}]:not([disabled])`)?.focus({ preventScroll: true });
+}
+
+const ACTION_LABEL = { done: "בוצע", not_done: "לא בוצע", skip: "דילוג", undo: "ביטול סימון" };
+
+function renderSync() {
+  const st = S.q.state(), rejected = S.q.rejected();
+  const addr = (pid) => (S.base && S.base.stops.find((x) => x.property_id === pid) || {}).address || "נכס במסלול אחר";
+  let html = "";
+  if (st.waiting) {
+    const note = st.status === "auth" ? `צריך <a href="login.html?next=${encodeURIComponent(location.pathname + location.search)}">להיכנס מחדש</a> כדי לשלוח`
+      : st.status === "sending" ? "שולח…"
+      : st.status === "offline" ? "אין קליטה, ננסה שוב אוטומטית" : "";
+    html += `<div class="sync-wait"><b>⏳ ${st.waiting === 1 ? "סימון אחד ממתין" : `${st.waiting} סימונים ממתינים`} לשליחה</b>${note ? ` · ${note}` : ""}
+      <button type="button" data-sync="now">שליחה עכשיו</button></div>`;
+  }
+  if (!st.persistent) html += `<div class="sync-warn">הטלפון לא מאפשר לשמור סימונים. אין לסגור את הדף עד שהם יישלחו.</div>`;
+  html += rejected.map((i) => `<div class="sync-rej"><b>הסימון לא נשלח</b> · ${esc(addr(i.propertyId))} · ${esc(ACTION_LABEL[i.action])}:
+    ${esc(i.error || "")} <button type="button" data-sync="dismiss" data-id="${esc(i.id)}">הבנתי</button></div>`).join("");
+  $("syncBar").innerHTML = html;
+}
+
+$("syncBar").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-sync]");
+  if (!b) return;
+  if (b.dataset.sync === "now") S.q.flush();
+  else S.q.dismiss(b.dataset.id);
+});
+
 async function act(action, pid, reason) {
-  // One mark at a time: a second tap while one is in flight would be a second mark. Say so, not nothing.
-  if (S.marking) return toast("הסימון הקודם עדיין נשלח, רגע");
-  S.marking = true;
-  // the buttons are disabled while the request is on its way (render() replaces them with fresh ones after)
-  document.querySelectorAll("button[data-act]").forEach((b) => { b.disabled = true; });
-  try {
-    // client_ts is when the surveyor really pressed the button, so the server can keep the true visit time
-    const json = { action, reason, client_mark_id: newMarkId(), client_ts: new Date().toISOString() };
-    S.route = await api(`/api/routes/${S.route.id}/stops/${pid}`, { json });
-    S.showReasons = false;
-    render();
-    // The pressed button was re-rendered away; keep keyboard focus on the next property's main action.
-    ($("nextCard").querySelector("button[data-act=done]") || $("tabList")).focus({ preventScroll: true });
-    // The server answers with the current route either way, so the screen is already up to date.
-    const msg = S.route.mark_result === "duplicate" ? "הסימון כבר נקלט"
-      : S.route.mark_result === "stale" ? "קיים סימון חדש יותר לנכס הזה, לכן הסימון הישן לא נשמר"
-      : { done: "סומן כבוצע", not_done: "סומן כלא בוצע", skip: "הנכס הועבר לסוף הרשימה", undo: "הסימון בוטל" }[action];
-    toast(msg);
-  } catch (e) {
-    toast(e.message, true);
-    render(); // fresh enabled buttons
-  } finally { S.marking = false; }
+  if (!S.route) return;
+  // A second tap right after a mark would land on the next property. Say so, not nothing.
+  if (Date.now() < S.lockUntil) return toast("רגע, הסימון הקודם נקלט");
+  S.lockUntil = Date.now() + 700;
+  const item = S.q.add({ routeId: S.base.id, propertyId: pid, action, reason });
+  // one message for the mark just pressed; marks that waited are announced together when they are sent
+  if (S.q.waiting().length === 1) S.pressed[item.id] = action;
+  S.showReasons = false;
+  refreshView(); // the mark shows at once, marked "waiting to be sent" until the server has it
+  // The pressed button was re-rendered away; keep keyboard focus on the next property's main action.
+  ($("nextCard").querySelector("button[data-act=done]") || $("tabList")).focus({ preventScroll: true });
+  S.q.flush();
 }
 
 document.addEventListener("click", (e) => {
