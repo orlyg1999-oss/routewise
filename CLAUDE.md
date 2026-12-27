@@ -15,7 +15,7 @@ Two users: the assessment manager (מנהל השומה), who uploads properties,
 ## Login (`backend/app/auth.py`, `backend/app/api/auth.py`)
 - Every API call needs a login except `/api/auth/status|setup|login`. Roles: `manager` (everything) and `surveyor` (linked to one `surveyors` row via `users.surveyor_id`; only that surveyor's routes, enforced in `check_surveyor`).
 - First run: while `users` is empty, `login.html` offers to create the first manager (`/api/auth/setup`); afterwards it returns 409. Managers add users, reset passwords and block users in the "משתמשים" card on the manager page.
-- Passwords: salted scrypt. Sessions: random token in an HttpOnly cookie (`rw_session`, 12 h); only its SHA-256 is stored in `auth_tokens`. Set `ROUTEWISE_SECURE_COOKIE=1` behind HTTPS.
+- Passwords: salted scrypt. Sessions: random token in an HttpOnly cookie (`rw_session`, 12 h); only its SHA-256 is stored in `auth_tokens`. The cookie is HTTPS-only when `ROUTEWISE_SECURE_COOKIE=1`, and by default on Railway.
 - Tests log in with `tests/auth_helpers.py` (`as_manager`).
 
 ## Stack
@@ -28,6 +28,7 @@ Two users: the assessment manager (מנהל השומה), who uploads properties,
 ## Deployment (Railway)
 - Two folders, two services: `backend/` (FastAPI; `backend/requirements.txt`, `backend/Procfile`, `backend/.python-version`) and `frontend/` (Caddy image from `frontend/Dockerfile` + `frontend/Caddyfile`).
 - The frontend serves the pages under `/static` and reverse-proxies `/api/*` to `BACKEND_URL` (`http://${{backend.RAILWAY_PRIVATE_DOMAIN}}:${{backend.PORT}}`) over the private network, so the browser sees one origin. The backend has no public domain.
+- Screens are sent with `Cache-Control: no-cache` (Caddyfile, and `main.py` locally), so browsers revalidate and load a new version right after a deploy.
 - Environments: `production` deploys from `main`, `dev` from `dev`. Each has its own Neon branch in `DATABASE_URL`. Each service watches only its own folder.
 - Locally, the backend also serves `frontend/` under `/static` when that folder exists, so one command still runs everything. Tests run from the repo root (`conftest.py` puts `backend/` on `sys.path`).
 
