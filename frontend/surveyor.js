@@ -213,16 +213,36 @@ function renderMap() {
   setTimeout(() => S.map.invalidateSize(), 30);
 }
 
+// A unique id for each press of a mark button. If the same mark is sent again (a retry, or a double tap that
+// got through), the server records it once. randomUUID needs HTTPS or localhost, so fall back to random text.
+function newMarkId() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+}
+
 async function act(action, pid, reason) {
+  // One mark at a time: a second tap while one is in flight would be a second mark. Say so, not nothing.
+  if (S.marking) return toast("הסימון הקודם עדיין נשלח, רגע");
+  S.marking = true;
+  // the buttons are disabled while the request is on its way (render() replaces them with fresh ones after)
+  document.querySelectorAll("button[data-act]").forEach((b) => { b.disabled = true; });
   try {
-    S.route = await api(`/api/routes/${S.route.id}/stops/${pid}`, { json: { action, reason } });
+    // client_ts is when the surveyor really pressed the button, so the server can keep the true visit time
+    const json = { action, reason, client_mark_id: newMarkId(), client_ts: new Date().toISOString() };
+    S.route = await api(`/api/routes/${S.route.id}/stops/${pid}`, { json });
     S.showReasons = false;
     render();
     // The pressed button was re-rendered away; keep keyboard focus on the next property's main action.
     ($("nextCard").querySelector("button[data-act=done]") || $("tabList")).focus({ preventScroll: true });
-    const msg = { done: "סומן כבוצע", not_done: "סומן כלא בוצע", skip: "הנכס הועבר לסוף הרשימה", undo: "הסימון בוטל" }[action];
+    // The server answers with the current route either way, so the screen is already up to date.
+    const msg = S.route.mark_result === "duplicate" ? "הסימון כבר נקלט"
+      : S.route.mark_result === "stale" ? "קיים סימון חדש יותר לנכס הזה, לכן הסימון הישן לא נשמר"
+      : { done: "סומן כבוצע", not_done: "סומן כלא בוצע", skip: "הנכס הועבר לסוף הרשימה", undo: "הסימון בוטל" }[action];
     toast(msg);
-  } catch (e) { toast(e.message, true); }
+  } catch (e) {
+    toast(e.message, true);
+    render(); // fresh enabled buttons
+  } finally { S.marking = false; }
 }
 
 document.addEventListener("click", (e) => {
