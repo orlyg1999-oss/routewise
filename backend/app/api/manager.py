@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from .. import geocode as geo
 from ..auth import require_manager
 from ..db import get_conn, jdumps, jloads
-from ..ingest import read_table, validate
+from ..ingest import MAX_UPLOAD_MB, check_limits, read_table, upload_limits, validate
 from ..scoring import default_criteria, score_properties
 
 router = APIRouter(prefix="/api", dependencies=[Depends(require_manager)])
@@ -44,11 +44,21 @@ def list_rounds():
         return [dict(r) for r in rows]
 
 
+@router.get("/upload-limits")
+def get_upload_limits():
+    return upload_limits()
+
+
 @router.post("/rounds")
 async def create_round(name: str = Form(...), file: UploadFile = File(...)):
-    content = await file.read()
+    max_bytes = MAX_UPLOAD_MB * 1024 * 1024
+    content = await file.read(max_bytes + 1)
+    if len(content) > max_bytes:
+        raise HTTPException(413, f"הקובץ גדול מדי. הגודל המקסימלי הוא {MAX_UPLOAD_MB}MB. "
+                                 "כדאי לפצל אותו לכמה סבבים, למשל לפי שכונה")
     try:
         headers, data = read_table(file.filename or "", content)
+        check_limits(headers, data)
         report = validate(headers, data, geocode=geo.geocode)
     except ValueError as e:
         raise HTTPException(400, str(e))

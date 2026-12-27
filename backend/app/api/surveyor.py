@@ -1,5 +1,6 @@
 """Field-surveyor endpoints: get today's route, mark done / not done / skip."""
-from datetime import datetime
+import re
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -11,6 +12,9 @@ from ..routing import build_route, haversine_m, route_stats
 router = APIRouter(prefix="/api")
 
 MAX_GPS_DISTANCE_M = 5000  # farther than this from the neighborhood -> start from its center
+CLIENT_MARK_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")  # a UUID fits
+CLOCK_SKEW = timedelta(minutes=5)  # a phone clock may run this far ahead of the server
+MAX_MARK_AGE = timedelta(days=7)   # a mark older than this was not made on this round's route
 
 
 def now() -> str:
@@ -137,35 +141,84 @@ def get_route(rid: int, user: dict = Depends(current_user)):
 class Mark(BaseModel):
     action: str            # done | not_done | skip | undo
     reason: str | None = None
+    client_mark_id: str | None = None   # unique per button press; the same id sent again is recorded once
+    client_ts: str | None = None        # ISO time with a zone: when the surveyor really pressed the button
+
+
+def _client_time(raw: str, received: datetime) -> datetime:
+    """The phone's time of the mark, or 400 (in Hebrew) when it is not a usable time."""
+    try:
+        t = datetime.fromisoformat(raw.strip())
+        if t.tzinfo is None:
+            raise HTTPException(400, "שעת הסימון לא תקינה: חסר אזור זמן")
+        # year 1 or 9999 with a zone offset leaves the range datetime can hold: OverflowError, not ValueError
+        t = t.astimezone(timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        raise HTTPException(400, "שעת הסימון לא תקינה")
+    if t > received + CLOCK_SKEW:
+        raise HTTPException(400, "שעת הסימון היא בעתיד. יש לבדוק את השעון בטלפון")
+    if t < received - MAX_MARK_AGE:
+        raise HTTPException(400, "שעת הסימון ישנה מדי")
+    return t
+
+
+def _utc_text(t: datetime) -> str:
+    return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")  # fixed width, so text order is time order
 
 
 @router.post("/routes/{rid}/stops/{pid}")
 def mark(rid: int, pid: int, m: Mark, user: dict = Depends(current_user)):
+    """Mark a stop. With `client_mark_id`, sending the same mark again changes nothing, and a mark whose
+    `client_ts` is older than the stop's current state is ignored. Without them it works as it always did.
+    A request that carries an id also gets `mark_result`: applied | duplicate | stale."""
+    received = datetime.now(timezone.utc)
+    cid = m.client_mark_id
+    if cid is not None and not CLIENT_MARK_ID.match(cid):
+        raise HTTPException(400, "מזהה הסימון לא תקין")
+    client_dt = _client_time(m.client_ts, received) if m.client_ts is not None else None
+    # A phone clock slightly ahead is allowed, but it must not make a later mark look older, so cap at receipt.
+    effective = min(client_dt, received) if client_dt else received
+    marked_at = _utc_text(effective)
+    ts = now()  # when the server received it
+    stamp = effective.astimezone().replace(tzinfo=None).isoformat(timespec="seconds") if client_dt else ts
+    result = "applied"
     with get_conn() as conn:
         _get_route(conn, rid, user)
         st = conn.execute("SELECT * FROM route_stops WHERE route_id = ? AND property_id = ?", (rid, pid)).fetchone()
         if not st:
             raise HTTPException(404, "הנכס לא נמצא במסלול")
-        ts = now()
-        if m.action == "done":
-            conn.execute("UPDATE route_stops SET status='done', reason=NULL, updated_at=? WHERE route_id=? AND property_id=?",
-                         (ts, rid, pid))
-        elif m.action == "not_done":
-            if m.reason not in ("locked", "no_answer", "refused", "other"):
-                raise HTTPException(400, "יש לבחור סיבה")
-            conn.execute("UPDATE route_stops SET status='not_done', reason=?, updated_at=? WHERE route_id=? AND property_id=?",
-                         (m.reason, ts, rid, pid))
-        elif m.action == "skip":
-            if st["status"] != "pending":
-                raise HTTPException(400, "אפשר לדלג רק על נכס שממתין")
-            last = conn.execute("SELECT MAX(seq) FROM route_stops WHERE route_id = ?", (rid,)).fetchone()[0]
-            conn.execute("UPDATE route_stops SET seq=?, skips=skips+1, updated_at=? WHERE route_id=? AND property_id=?",
-                         (last + 1, ts, rid, pid))
-        elif m.action == "undo":
-            conn.execute("UPDATE route_stops SET status='pending', reason=NULL, updated_at=? WHERE route_id=? AND property_id=?",
-                         (ts, rid, pid))
-        else:
+        if m.action not in ("done", "not_done", "skip", "undo"):
             raise HTTPException(400, "פעולה לא מוכרת")
-        conn.execute("INSERT INTO visit_events(route_id, property_id, action, reason, ts) VALUES (?,?,?,?,?)",
-                     (rid, pid, m.action, m.reason, ts))
-    return get_route(rid, user)
+        if m.action == "not_done" and m.reason not in ("locked", "no_answer", "refused", "other"):
+            raise HTTPException(400, "יש לבחור סיבה")
+        if m.action == "skip" and st["status"] != "pending":
+            raise HTTPException(400, "אפשר לדלג רק על נכס שממתין")
+
+        # Record the event first: the unique (route_id, client_mark_id) index makes this the single winner when
+        # the same mark arrives twice at once, and the loser, which waits for it, changes nothing.
+        ev = conn.execute("""INSERT INTO visit_events(route_id, property_id, action, reason, ts, client_mark_id, client_ts)
+                             VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id""",
+                          (rid, pid, m.action, m.reason, ts, cid, m.client_ts)).fetchall()
+        if not ev:
+            result = "duplicate"
+        else:
+            # a mark that carries its own time must not overwrite a newer state of the same stop
+            fresh = "" if client_dt is None else " AND (marked_at IS NULL OR marked_at <= ?)"
+            tail = [marked_at] if client_dt is not None else []
+            where = f"WHERE route_id = ? AND property_id = ?{fresh} RETURNING property_id"
+            if m.action == "done":
+                sql, args = "UPDATE route_stops SET status='done', reason=NULL, updated_at=?, marked_at=? ", [stamp, marked_at]
+            elif m.action == "not_done":
+                sql, args = "UPDATE route_stops SET status='not_done', reason=?, updated_at=?, marked_at=? ", [m.reason, stamp, marked_at]
+            elif m.action == "skip":
+                last = conn.execute("SELECT MAX(seq) FROM route_stops WHERE route_id = ?", (rid,)).fetchone()[0]
+                sql, args = "UPDATE route_stops SET seq=?, skips=skips+1, updated_at=?, marked_at=? ", [last + 1, stamp, marked_at]
+            else:
+                sql, args = "UPDATE route_stops SET status='pending', reason=NULL, updated_at=?, marked_at=? ", [stamp, marked_at]
+            if not conn.execute(sql + where, args + [rid, pid] + tail).fetchall():
+                conn.execute("DELETE FROM visit_events WHERE id = ?", (ev[0]["id"],))
+                result = "stale"
+    out = get_route(rid, user)
+    if cid is not None:
+        out["mark_result"] = result
+    return out
