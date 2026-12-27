@@ -24,8 +24,11 @@ async function init() {
 async function loadRounds(selected) {
   const rounds = await api("/api/rounds");
   const sel = $("roundSelect");
-  sel.innerHTML = '<option value="">— סבב חדש —</option>' + rounds.map((r) =>
-    `<option value="${r.id}">${esc(r.name)} · ${r.properties} נכסים${r.status === "approved" ? " · אושר" : ""}</option>`).join("");
+  const option = (r) =>
+    `<option value="${r.id}">${esc(r.name)} · ${r.properties} נכסים${r.status === "approved" ? " · אושר" : ""}</option>`;
+  const active = rounds.filter((r) => !r.archived_at), archived = rounds.filter((r) => r.archived_at);
+  sel.innerHTML = '<option value="">— סבב חדש —</option>' + active.map(option).join("") +
+    (archived.length ? `<optgroup label="ארכיון">${archived.map(option).join("")}</optgroup>` : "");
   if (selected) sel.value = selected;
 }
 
@@ -43,6 +46,7 @@ async function selectRound(id) {
   history.replaceState(null, "", `manager.html?round=${id}`);
   $("secUpload").classList.add("hidden");
   $("roundArea").classList.remove("hidden");
+  renderManage();
   renderValidation();
   renderCriteria();
   renderHoodFilter();
@@ -56,6 +60,53 @@ async function selectRound(id) {
     stopLive();
   }
 }
+
+// ---------- round management: duplicate, archive, delete ----------
+function renderManage() {
+  const r = state.round;
+  const status = r.archived_at ? `בארכיון מאז ${fmtTime(r.archived_at)}. הסבב נעול לשינויים, והסוקרים לא רואים אותו.`
+    : r.status === "approved" ? "הסבב אושר ונשלח לסוקרים." : "הסבב עדיין לא אושר.";
+  $("manageStatus").textContent = status;
+  $("archiveBtn").textContent = r.archived_at ? "החזרה מהארכיון" : "העברה לארכיון";
+  // an approved round holds field work: it is archived first, and only then can it be deleted
+  const blocked = r.status === "approved" && !r.archived_at;
+  $("deleteBtn").disabled = blocked;
+  $("deleteBtn").title = blocked ? "סבב שאושר צריך קודם להעביר לארכיון" : "";
+}
+
+$("duplicateBtn").onclick = async () => {
+  const name = prompt("שם לסבב החדש:", `${state.round.name} (עותק)`);
+  if (name === null) return;
+  try {
+    const r = await api(`/api/rounds/${state.round.id}/duplicate`, { json: { name } });
+    await loadRounds(r.id);
+    await selectRound(r.id);
+    toast("הסבב שוכפל. אפשר לשנות משקלים ושיבוץ ולאשר אותו");
+  } catch (err) { toast(err.message, true); }
+};
+
+$("archiveBtn").onclick = async () => {
+  const archived = !state.round.archived_at;
+  if (archived && !confirm(`להעביר את "${state.round.name}" לארכיון?\nהסוקרים לא יראו יותר את המסלולים שלו, והוא יינעל לשינויים. הדוח נשמר.`)) return;
+  try {
+    const r = await api(`/api/rounds/${state.round.id}/archive`, { json: { archived } });
+    await loadRounds(r.id);
+    await selectRound(r.id);
+    toast(archived ? "הסבב הועבר לארכיון" : "הסבב הוחזר מהארכיון");
+  } catch (err) { toast(err.message, true); }
+};
+
+$("deleteBtn").onclick = async () => {
+  const r = state.round;
+  const n = (r.neighborhoods || []).reduce((s, h) => s + h.n, 0);
+  if (!confirm(`למחוק לצמיתות את "${r.name}"?\nיימחקו ${n} נכסים, וגם המסלולים והביקורים של הסבב. אי אפשר לבטל את זה.`)) return;
+  try {
+    await api(`/api/rounds/${r.id}`, { method: "DELETE" });
+    await loadRounds();
+    await selectRound(null);
+    toast(`הסבב "${r.name}" נמחק`);
+  } catch (err) { toast(err.message, true); }
+};
 
 // ---------- 1. upload ----------
 $("uploadForm").addEventListener("submit", async (e) => {

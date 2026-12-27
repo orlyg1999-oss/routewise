@@ -29,6 +29,14 @@ def _round(conn, rid: int):
     return r
 
 
+def _active_round(conn, rid: int):
+    """The round, if it may still be changed: an archived round is read-only."""
+    r = _round(conn, rid)
+    if r["archived_at"]:
+        raise HTTPException(409, "הסבב נמצא בארכיון. כדי לשנות אותו צריך קודם להחזיר אותו מהארכיון")
+    return r
+
+
 @router.get("/surveyors")
 def surveyors():
     with get_conn() as conn:
@@ -38,9 +46,10 @@ def surveyors():
 @router.get("/rounds")
 def list_rounds():
     with get_conn() as conn:
-        rows = conn.execute("""SELECT r.id, r.name, r.created_at, r.status, COUNT(p.id) AS properties
+        rows = conn.execute("""SELECT r.id, r.name, r.created_at, r.status, r.archived_at, COUNT(p.id) AS properties
                                FROM rounds r LEFT JOIN properties p ON p.round_id = r.id
-                               GROUP BY r.id ORDER BY r.id DESC""").fetchall()
+                               GROUP BY r.id, r.name, r.created_at, r.status, r.archived_at
+                               ORDER BY r.id DESC""").fetchall()
         return [dict(r) for r in rows]
 
 
@@ -80,6 +89,7 @@ def get_round(rid: int):
                    conn.execute("SELECT * FROM assignments WHERE round_id = ?", (rid,))}
         return {
             "id": r["id"], "name": r["name"], "created_at": r["created_at"], "status": r["status"],
+            "archived_at": r["archived_at"],
             "criteria": jloads(r["criteria_json"], []),
             "validation": jloads(r["validation_json"], {}),
             "neighborhoods": [{**dict(h), "surveyor_id": assigns.get(h["neighborhood"])} for h in hoods],
@@ -110,7 +120,7 @@ def set_criteria(rid: int, criteria: list[Criterion]):
     if not any(c.role == "amount" and c.weight > 0 for c in criteria):
         raise HTTPException(400, "צריך לפחות קריטריון אחד מסוג 'סכום' (₪) – אחרת הציון תמיד 0")
     with get_conn() as conn:
-        if _round(conn, rid)["status"] == "approved":
+        if _active_round(conn, rid)["status"] == "approved":
             raise HTTPException(409, "הסבב כבר אושר ונשלח לסוקרים – אי אפשר לשנות משקלים")
         _score(conn, rid, [c.model_dump() for c in criteria])
     return get_round(rid)
@@ -139,7 +149,7 @@ def ranking(rid: int, neighborhood: str | None = None):
 @router.put("/rounds/{rid}/assignments")
 def set_assignments(rid: int, assignments: dict[str, int | None]):
     with get_conn() as conn:
-        if _round(conn, rid)["status"] == "approved":
+        if _active_round(conn, rid)["status"] == "approved":
             raise HTTPException(409, "הסבב כבר אושר – אי אפשר לשנות שיבוץ")
         known = {s["id"] for s in conn.execute("SELECT id FROM surveyors")}
         if any(s and s not in known for s in assignments.values()):
@@ -153,7 +163,7 @@ def set_assignments(rid: int, assignments: dict[str, int | None]):
 @router.post("/rounds/{rid}/approve")
 def approve(rid: int):
     with get_conn() as conn:
-        r = _round(conn, rid)
+        r = _active_round(conn, rid)
         if r["status"] == "approved":
             raise HTTPException(409, "הסבב כבר אושר")
         assigns = conn.execute("SELECT * FROM assignments WHERE round_id = ? AND surveyor_id IS NOT NULL",
@@ -166,6 +176,61 @@ def approve(rid: int):
                          (rid, a["surveyor_id"], a["neighborhood"]))
         conn.execute("UPDATE rounds SET status = 'approved', approved_at = ? WHERE id = ?", (now(), rid))
     return get_round(rid)
+
+
+# ---------- round management: archive, delete, duplicate ----------
+class ArchiveIn(BaseModel):
+    archived: bool
+
+
+@router.post("/rounds/{rid}/archive")
+def archive_round(rid: int, body: ArchiveIn):
+    """Move a round to the archive (read-only, hidden from surveyors) or bring it back."""
+    with get_conn() as conn:
+        _round(conn, rid)
+        conn.execute("UPDATE rounds SET archived_at = ? WHERE id = ?", (now() if body.archived else None, rid))
+    return get_round(rid)
+
+
+@router.delete("/rounds/{rid}")
+def delete_round(rid: int):
+    """Delete a round with everything that belongs to it, permanently.
+
+    An approved round holds the surveyors' field work, so it must be archived first:
+    deleting it takes two separate steps and can't happen by one wrong click.
+    """
+    with get_conn() as conn:
+        r = _round(conn, rid)
+        if r["status"] == "approved" and not r["archived_at"]:
+            raise HTTPException(409, "הסבב אושר ונשלח לסוקרים. כדי למחוק אותו צריך קודם להעביר אותו לארכיון")
+        # properties, assignments, routes, stops and visit events follow by ON DELETE CASCADE (migration 0002)
+        conn.execute("DELETE FROM rounds WHERE id = ?", (rid,))
+    return {"ok": True, "id": rid, "name": r["name"]}
+
+
+class DuplicateIn(BaseModel):
+    name: str | None = None
+
+
+@router.post("/rounds/{rid}/duplicate")
+def duplicate_round(rid: int, body: DuplicateIn):
+    """A new, unapproved round with the same properties, weights and assignments. No routes or visits."""
+    with get_conn() as conn:
+        r = _round(conn, rid)
+        name = (body.name or "").strip() or f"{r['name']} (עותק)"
+        cur = conn.execute("INSERT INTO rounds(name, created_at, criteria_json, validation_json) VALUES (?,?,?,?)",
+                           (name, now(), r["criteria_json"], r["validation_json"]))
+        new_id = cur.lastrowid
+        props = conn.execute("SELECT ext_id, address, neighborhood, lat, lon, data_json FROM properties "
+                             "WHERE round_id = ? ORDER BY id", (rid,)).fetchall()
+        conn.executemany(
+            "INSERT INTO properties(round_id, ext_id, address, neighborhood, lat, lon, data_json) VALUES (?,?,?,?,?,?,?)",
+            [(new_id, p["ext_id"], p["address"], p["neighborhood"], p["lat"], p["lon"], p["data_json"]) for p in props])
+        assigns = conn.execute("SELECT neighborhood, surveyor_id FROM assignments WHERE round_id = ?", (rid,)).fetchall()
+        conn.executemany("INSERT INTO assignments(round_id, neighborhood, surveyor_id) VALUES (?,?,?)",
+                         [(new_id, a["neighborhood"], a["surveyor_id"]) for a in assigns])
+        _score(conn, new_id, jloads(r["criteria_json"], []))
+    return get_round(new_id)
 
 
 def _report(conn, rid: int) -> dict:

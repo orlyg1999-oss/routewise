@@ -27,7 +27,8 @@ def my_routes(sid: int, user: dict = Depends(current_user)):
         rows = conn.execute("""SELECT rt.id, rt.neighborhood, rt.built_at, r.name AS round_name, r.id AS round_id,
                                       (SELECT COUNT(*) FROM route_stops st WHERE st.route_id = rt.id AND st.status = 'pending') AS pending
                                FROM routes rt JOIN rounds r ON r.id = rt.round_id
-                               WHERE rt.surveyor_id = ? ORDER BY rt.id DESC""", (sid,)).fetchall()
+                               WHERE rt.surveyor_id = ? AND r.archived_at IS NULL
+                               ORDER BY rt.id DESC""", (sid,)).fetchall()
         return {"surveyor": dict(s), "routes": [dict(r) for r in rows]}
 
 
@@ -37,10 +38,13 @@ class OpenRequest(BaseModel):
 
 
 def _get_route(conn, rid: int, user: dict):
-    rt = conn.execute("SELECT * FROM routes WHERE id = ?", (rid,)).fetchone()
+    rt = conn.execute("SELECT rt.*, r.archived_at FROM routes rt JOIN rounds r ON r.id = rt.round_id "
+                      "WHERE rt.id = ?", (rid,)).fetchone()
     if not rt:
         raise HTTPException(404, "מסלול לא נמצא")
     check_surveyor(user, rt["surveyor_id"])
+    if rt["archived_at"]:
+        raise HTTPException(409, "הסבב של המסלול הזה הועבר לארכיון")
     return rt
 
 
