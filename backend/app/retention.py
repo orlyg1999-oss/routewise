@@ -8,6 +8,7 @@ Run inside backend/:
 import argparse
 from datetime import datetime, timedelta
 
+from .clock import utc_now
 from .db import get_conn
 from .migrate import pending
 
@@ -21,7 +22,7 @@ def old_rounds(conn, days: int, now: datetime | None = None) -> list[dict]:
     """
     if days < 1:
         raise ValueError("days must be at least 1")
-    cutoff = ((now or datetime.now()) - timedelta(days=days)).isoformat(timespec="seconds")
+    cutoff = ((now or utc_now()) - timedelta(days=days)).isoformat(timespec="seconds")
     rows = conn.execute("""SELECT r.id, r.name, r.status, r.created_at FROM rounds r
                            WHERE r.created_at < ?
                              AND NOT (r.status = 'approved' AND (r.approved_at IS NULL OR r.approved_at >= ?))
