@@ -11,8 +11,15 @@ from ..db import get_conn
 
 router = APIRouter(prefix="/api")
 
-# Set ROUTEWISE_SECURE_COOKIE=1 when the site is served over HTTPS (Railway).
-SECURE_COOKIE = os.environ.get("ROUTEWISE_SECURE_COOKIE") == "1"
+
+def secure_cookie(env) -> bool:
+    """Send the session cookie over HTTPS only? ROUTEWISE_SECURE_COOKIE (1/0) decides. When it is not set:
+    yes on Railway, which always serves HTTPS and sets RAILWAY_ENVIRONMENT_NAME, and no on localhost."""
+    value = env.get("ROUTEWISE_SECURE_COOKIE", "").strip()
+    return value == "1" if value else bool(env.get("RAILWAY_ENVIRONMENT_NAME"))
+
+
+SECURE_COOKIE = secure_cookie(os.environ)
 
 
 class LoginIn(BaseModel):
