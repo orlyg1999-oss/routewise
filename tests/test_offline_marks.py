@@ -296,6 +296,104 @@ def test_a_portal_page_a_redirect_or_a_broken_answer_never_counts_as_sent():
     assert r["s401"] == ["http", 401, "x"] and r["s400"] == ["http", 400, "אין"] and r["s502"] == ["http", 502, None]
 
 
+@node
+def test_a_request_that_is_never_answered_times_out_and_the_queue_goes_on():
+    r = run_js("""
+      const item = { id: 'mark-aaa1', routeId: 3, propertyId: 5, action: 'done', reason: null, ts: '2026-12-27T10:00:00.000Z' };
+      const fire = [];                        // the sender's own (fake) timers
+      const sender = (f) => Q.httpSender(f, { setTimer: (fn, ms) => { fire.push({ fn, ms }); return fire.length; }, clearTimer: () => {} });
+      const kind = async (p) => { try { await p; return 'ok'; } catch (e) { return e.network ? 'network' : 'http'; } };
+      // 1. no answer at all, and the fetch even ignores the abort signal
+      let sig1;
+      const p1 = sender(async (u, init) => { sig1 = init.signal; return new Promise(() => {}); })(item);
+      await Promise.resolve(); fire[0].fn();
+      const k1 = await kind(p1);
+      // 2. headers arrive, but the body never does (the page stays stuck without a time limit)
+      const p2 = sender(async () => ({ ok: true, status: 200, redirected: false, json: () => new Promise(() => {}) }))(item);
+      await new Promise((r) => setImmediate(r)); fire[1].fn();
+      const k2 = await kind(p2);
+      // 3. a fetch that honors the signal rejects with AbortError while reading the body
+      let rejectBody;
+      const p3 = sender(async (u, init) => ({ ok: true, status: 200, redirected: false,
+        json: () => new Promise((_, rej) => { init.signal.addEventListener('abort', () => rej(Object.assign(new Error('abort'), { name: 'AbortError' }))); }) }))(item);
+      await new Promise((r) => setImmediate(r)); fire[2].fn();
+      const k3 = await kind(p3);
+      // 4. a good answer clears the timer and is not hurt by it
+      const cleared = []; 
+      const good = await Q.httpSender(async () => ({ ok: true, status: 200, redirected: false, json: async () => ({ id: 3, stops: [] }) }),
+        { setTimer: () => 99, clearTimer: (h) => cleared.push(h) })(item);
+      out({ k1, k2, k3, aborted: sig1.aborted, ms: fire.map((x) => x.ms), goodId: good.id, cleared });
+    """)
+    assert r["k1"] == r["k2"] == r["k3"] == "network"
+    assert r["aborted"] is True and r["ms"] == [20000, 20000, 20000]
+    assert r["goodId"] == 3 and r["cleared"] == [99]
+
+
+@node
+def test_a_stuck_request_does_not_block_the_queue_and_loses_no_mark():
+    r = run_js("""
+      const retry = [], fire = [];
+      let calls = 0;
+      const fetchFn = async (url, init) => {
+        calls += 1;
+        if (calls === 1) return new Promise(() => {});                    // the first mark never gets an answer
+        return { ok: true, status: 200, redirected: false, json: async () => ({ id: 1, stops: [], mark_result: 'applied' }) };
+      };
+      const q = Q.createMarkQueue({
+        userId: 7, storage: store(),
+        send: Q.httpSender(fetchFn, { setTimer: (fn, ms) => { fire.push(fn); return fire.length; }, clearTimer: () => {} }),
+        setTimer: (fn, ms) => { retry.push({ fn, ms }); return retry.length; }, clearTimer: () => {},
+      });
+      add(q, 'mark-aaa1'); add(q, 'mark-bbb2', 'done', 2);
+      const flushing = q.flush();
+      await new Promise((r) => setImmediate(r));
+      const stuck = { waiting: q.waiting().length, status: q.state().status };      // waiting for the answer
+      fire[0]();                                                                       // 20 seconds pass
+      await flushing;
+      const afterTimeout = { waiting: q.waiting().map((i) => i.id), status: q.state().status, retryIn: retry.map((x) => x.ms) };
+      retry[0].fn();                                                                   // the growing delay is over
+      await new Promise((r) => setTimeout(r, 20));
+      out({ stuck, afterTimeout, waitingEnd: q.waiting().length, calls });
+    """)
+    assert r["stuck"] == {"waiting": 2, "status": "sending"}
+    # the stuck mark is kept (not deleted, not rejected), the queue is "offline" and tries again after 2 s
+    assert r["afterTimeout"] == {"waiting": ["mark-aaa1", "mark-bbb2"], "status": "offline", "retryIn": [2000]}
+    assert r["waitingEnd"] == 0 and r["calls"] == 3
+
+
+@node
+def test_the_summary_counts_every_mark_that_was_sent_including_the_first():
+    r = run_js("""
+      out({
+        three: Q.batchNotice({ sent: 3, shownOwn: true, hadReject: false }),     // 3 were waiting: the first used to be left out
+        two: Q.batchNotice({ sent: 2, shownOwn: false, hadReject: false }),
+        one: Q.batchNotice({ sent: 1, shownOwn: false, hadReject: false }),
+        oneOwn: Q.batchNotice({ sent: 1, shownOwn: true, hadReject: false }),    // its own message was already shown
+        none: Q.batchNotice({ sent: 0, shownOwn: false, hadReject: false }),
+        rejected: Q.batchNotice({ sent: 3, shownOwn: false, hadReject: true }),  // the refusal message stays on screen
+      });
+    """)
+    assert r == {"three": "נשלחו 3 סימונים שנשמרו בטלפון", "two": "נשלחו 2 סימונים שנשמרו בטלפון",
+                 "one": "נשלח סימון אחד שנשמר בטלפון", "oneOwn": None, "none": None, "rejected": None}
+
+
+def test_the_page_counts_every_sent_mark_and_uses_the_shared_summary():
+    js = (FRONT / "surveyor.js").read_text(encoding="utf-8")
+    assert "MarkQueue.batchNotice(" in js
+    sent_branch = js[js.index('if (res.kind === "sent")'):js.index("} else {", js.index('if (res.kind === "sent")'))]
+    # counted before any branch that depends on the kind of message, so the pressed mark is counted too
+    assert sent_branch.index("S.bgSent += 1") < sent_branch.index('res.mark_result === "duplicate"')
+
+
+def test_messages_on_the_surveyor_screen_do_not_address_one_gender():
+    text = "\n".join((FRONT / f).read_text(encoding="utf-8") for f in ("surveyor.js", "surveyor.html", "mark-queue.js"))
+    # feminine imperatives / futures such as "תסגרי", "תיכנסי", "לחצי", "בחרי", "הקישי"
+    assert not re.search(r"(?<![א-ת])ת[א-ת]{1,7}י(?![א-ת])", text)
+    for bad in ("לחצי", "בחרי", "הקישי", "המתיני", "שימי", "וודאי", "ודאי", "אל תסגרי", "כשתיכנסי"):
+        assert bad not in text, bad
+    assert "אין לסגור את הדף" in text and "בכניסה הבאה" in text
+
+
 # ---- what the surveyor sees: the server's route plus the waiting marks ----
 
 @node

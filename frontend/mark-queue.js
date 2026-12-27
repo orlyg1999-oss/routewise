@@ -10,6 +10,7 @@
   const ACTIONS = ["done", "not_done", "skip", "undo"];
   const FIELDS = ["id", "userId", "routeId", "propertyId", "action", "reason", "ts", "state", "error"];
   const RETRY_FIRST_MS = 2000, RETRY_MAX_MS = 60000;
+  const SEND_TIMEOUT_MS = 20000;   // one request, including reading its answer
 
   // "No answer from the server" and "the server had a problem": the mark is kept and tried again.
   const isTemporary = (e) => !!e && (e.network === true || e.status >= 500 || e.status === 408 || e.status === 429);
@@ -147,25 +148,42 @@
 
   // Sends one queued mark with fetch. Anything that is not a real answer from our server (a captive portal's page,
   // a redirect, a body that is not a route) counts as "no connection", so the mark is kept, never dropped.
-  function httpSender(fetchFn) {
-    return async function sendMark(item) {
+  // A request that gets no answer within timeoutMs (the headers AND the body) is cancelled and also counts as "no
+  // connection": on weak reception one stuck request must not hold the whole queue.
+  function httpSender(fetchFn, o = {}) {
+    const timeoutMs = o.timeoutMs || SEND_TIMEOUT_MS;
+    const setT = o.setTimer || ((f, ms) => setTimeout(f, ms));
+    const clearT = o.clearTimer || ((h) => clearTimeout(h));
+    return function sendMark(item) {
       const net = (msg) => Object.assign(new Error(msg), { network: true });
-      let res;
-      try {
-        res = await fetchFn(`/api/routes/${item.routeId}/stops/${item.propertyId}`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: item.action, reason: item.reason, client_mark_id: item.id, client_ts: item.ts }),
-        });
-      } catch (e) {
-        throw net("no connection");
-      }
-      if (res.redirected) throw net("redirected");
-      const body = await res.json().catch(() => null);
-      if (!res.ok) {
-        throw Object.assign(new Error("http " + res.status), { status: res.status, detail: body && body.detail });
-      }
-      if (!body || !Array.isArray(body.stops)) throw net("not an answer from the server");
-      return body;
+      const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      let timer = null;
+      // Rejects when the time is up, even if the fetch implementation ignores the abort signal.
+      const timedOut = new Promise((_, reject) => {
+        timer = setT(() => { try { if (ctl) ctl.abort(); } catch (e) { /* already done */ } reject(net("timeout")); }, timeoutMs);
+      });
+      const work = (async () => {
+        let res;
+        try {
+          res = await fetchFn(`/api/routes/${item.routeId}/stops/${item.propertyId}`, {
+            method: "POST", headers: { "Content-Type": "application/json" }, signal: ctl ? ctl.signal : undefined,
+            body: JSON.stringify({ action: item.action, reason: item.reason, client_mark_id: item.id, client_ts: item.ts }),
+          });
+        } catch (e) {
+          throw net("no connection");
+        }
+        if (res.redirected) throw net("redirected");
+        let body = null, bodyError = false;
+        try { body = await res.json(); } catch (e) { bodyError = e && e.name === "AbortError"; }
+        if (bodyError) throw net("cancelled while reading the answer");
+        if (!res.ok) {
+          throw Object.assign(new Error("http " + res.status), { status: res.status, detail: body && body.detail });
+        }
+        if (!body || !Array.isArray(body.stops)) throw net("not an answer from the server");
+        return body;
+      })();
+      work.catch(() => {});  // if the time ran out first, a later failure of the cancelled request is not reported twice
+      return Promise.race([work, timedOut]).finally(() => clearT(timer));
     };
   }
 
@@ -191,7 +209,15 @@
     return r;
   }
 
-  const api = { createMarkQueue, httpSender, applyQueued, newMarkId, isTemporary, KEY_PREFIX };
+  // The one message after a stretch of sending. `sent` counts every mark that went out, the one just pressed too.
+  // One mark that already got its own message (shownOwn) needs no second one; a refused mark has its own message.
+  function batchNotice({ sent, shownOwn, hadReject }) {
+    if (hadReject || !sent) return null;
+    if (sent > 1) return `נשלחו ${sent} סימונים שנשמרו בטלפון`;
+    return shownOwn ? null : "נשלח סימון אחד שנשמר בטלפון";
+  }
+
+  const api = { batchNotice, createMarkQueue, httpSender, applyQueued, newMarkId, isTemporary, KEY_PREFIX, SEND_TIMEOUT_MS };
   root.MarkQueue = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -12,7 +12,7 @@ async function init() {
   startQueue(me);
   $("logoutBtn").onclick = () => {
     const n = S.q.waiting().length;
-    if (n && !confirm(`יש ${n} סימונים שעדיין לא נשלחו. הם יישמרו בטלפון ויישלחו כשתיכנסי שוב. לצאת בכל זאת?`)) return;
+    if (n && !confirm(`יש ${n} סימונים שעדיין לא נשלחו. הם יישמרו בטלפון ויישלחו בכניסה הבאה. לצאת בכל זאת?`)) return;
     logout();
   };
   // A surveyor always works as themselves; only a manager may pick a surveyor.
@@ -258,8 +258,10 @@ function startQueue(me) {
     onIdle: () => {
       S.blockedToast = null;
       // a refused mark has its own message, which this one must not cover
-      if (S.bgSent && !S.hadReject) toast(S.bgSent === 1 ? "נשלח סימון אחד שנשמר בטלפון" : `נשלחו ${S.bgSent} סימונים שנשמרו בטלפון`);
-      S.bgSent = 0;
+      // every mark that went out counts, the one just pressed too
+      const msg = MarkQueue.batchNotice({ sent: S.bgSent, shownOwn: S.shownOwn, hadReject: S.hadReject });
+      if (msg) toast(msg);
+      S.bgSent = 0; S.shownOwn = false;
       S.hadReject = false;
     },
   });
@@ -280,10 +282,12 @@ function onMarkResult(item, res) {
     }
     const mine = S.pressed[item.id];
     delete S.pressed[item.id];
+    S.bgSent += 1;
+    S.shownOwn = true;
     if (res.mark_result === "duplicate") toast("הסימון כבר נקלט");
     else if (res.mark_result === "stale") toast("קיים סימון חדש יותר לנכס הזה, לכן הסימון הישן לא נשמר");
     else if (mine) toast({ done: "סומן כבוצע", not_done: "סומן כלא בוצע", skip: "הנכס הועבר לסוף הרשימה", undo: "הסימון בוטל" }[mine]);
-    else S.bgSent += 1;
+    else S.shownOwn = false;
   } else {
     delete S.pressed[item.id];
     S.hadReject = true;
@@ -323,7 +327,7 @@ function renderSync() {
     html += `<div class="sync-wait"><b>⏳ ${st.waiting === 1 ? "סימון אחד ממתין" : `${st.waiting} סימונים ממתינים`} לשליחה</b>${note ? ` · ${note}` : ""}
       <button type="button" data-sync="now">שליחה עכשיו</button></div>`;
   }
-  if (!st.persistent) html += `<div class="sync-warn">הטלפון לא מאפשר לשמור סימונים. אל תסגרי את הדף עד שהם יישלחו.</div>`;
+  if (!st.persistent) html += `<div class="sync-warn">הטלפון לא מאפשר לשמור סימונים. אין לסגור את הדף עד שהם יישלחו.</div>`;
   html += rejected.map((i) => `<div class="sync-rej"><b>הסימון לא נשלח</b> · ${esc(addr(i.propertyId))} · ${esc(ACTION_LABEL[i.action])}:
     ${esc(i.error || "")} <button type="button" data-sync="dismiss" data-id="${esc(i.id)}">הבנתי</button></div>`).join("");
   $("syncBar").innerHTML = html;
