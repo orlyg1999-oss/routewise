@@ -54,6 +54,8 @@ button {
 button:hover { border-color: #c5cad3; }
 button.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
 button.primary:hover { filter: brightness(1.08); }
+button.danger { color: var(--bad); border-color: var(--bad); }
+button.danger:hover { background: var(--bad-bg); }
 button:disabled { opacity: .5; cursor: default; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: right; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
