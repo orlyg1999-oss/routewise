@@ -129,6 +129,6 @@ def test_renamed_default_surveyor_does_not_come_back_on_restart():
 
 
 def test_seed_migration_matches_default_list():
-    sql = dict(load("sqlite"))["0007_surveyors_managed"]
+    sql = dict(load("sqlite"))["0008_surveyors_managed"]
     for name in db.DEFAULT_SURVEYORS:
         assert sql.count(f"'{name}'") == 2, name  # in the SELECT and in the NOT EXISTS check
