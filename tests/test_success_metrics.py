@@ -306,3 +306,13 @@ def test_old_amount_does_not_come_back_after_undo_and_a_new_yes():
     header = mrows[0]
     debt_col = header.index("חובות חדשים (₪)")
     assert float(mrows[1][debt_col]) == 0 and float(mrows[-1][debt_col]) == 0
+
+
+def test_work_days_are_counted_in_israel_time():
+    """Stored times are UTC (app/clock.py). 22:30 UTC on Dec 1 is 00:30 on Dec 2 in Israel: the same working day
+    as a visit on Dec 2 at 08:00 UTC."""
+    def done(ts):
+        return {"status": "done", "gap_found": None, "gap_at": None, "marked_at": None, "debt_amount": None,
+                "updated_at": ts}
+    r = route_metrics([done("2026-12-01T22:30:00"), done("2026-12-02T08:00:00")], actual_visits=None)
+    assert r["work_days"] == 1 and r["done_per_day"] == 2

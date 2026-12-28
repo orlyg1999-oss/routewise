@@ -5,8 +5,9 @@
 - Visits per surveyor per day.
 - Adoption: visits marked "done" in the app / visits really made (counted by the manager from the paper forms).
 
-A surveyor working day is a (route, calendar day) with at least one "done": each route has one surveyor.
+A surveyor working day is a (route, calendar day in Israel) with at least one "done": each route has one surveyor.
 """
+from .clock import israel_text
 
 
 def gap_answer(stop) -> bool | None:
@@ -32,7 +33,8 @@ def route_metrics(stops: list[dict], actual_visits: int | None) -> dict:
     answers = [gap_answer(s) for s in done]
     gap_stops = [s for s, a in zip(done, answers) if a is True]
     debt = sum(s["debt_amount"] or 0 for s in gap_stops)
-    work_days = sorted({s["updated_at"][:10] for s in done if s["updated_at"]})
+    # the surveyor's calendar day in Israel, not the UTC one (stored times are UTC, app/clock.py)
+    work_days = sorted({israel_text(s["updated_at"])[:10] for s in done if s["updated_at"]})
     return {
         "gaps_yes": len(gap_stops),
         "gaps_no": sum(1 for a in answers if a is False),

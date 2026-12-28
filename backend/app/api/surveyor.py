@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from ..auth import check_surveyor, current_user
+from ..clock import now
 from ..db import get_conn, jloads
 from ..metrics import gap_answer
 from ..routing import build_route, haversine_m, route_stats
@@ -16,10 +17,6 @@ MAX_GPS_DISTANCE_M = 5000  # farther than this from the neighborhood -> start fr
 CLIENT_MARK_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")  # a UUID fits
 CLOCK_SKEW = timedelta(minutes=5)  # a phone clock may run this far ahead of the server
 MAX_MARK_AGE = timedelta(days=7)   # a mark older than this was not made on this round's route
-
-
-def now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
 
 
 @router.get("/surveyor/{sid}/routes")
@@ -188,7 +185,7 @@ def mark(rid: int, pid: int, m: Mark, user: dict = Depends(current_user)):
     effective = min(client_dt, received) if client_dt else received
     marked_at = _utc_text(effective)
     ts = now()  # when the server received it
-    stamp = effective.astimezone().replace(tzinfo=None).isoformat(timespec="seconds") if client_dt else ts
+    stamp = effective.replace(tzinfo=None).isoformat(timespec="seconds") if client_dt else ts
     result = "applied"
     with get_conn() as conn:
         _get_route(conn, rid, user)

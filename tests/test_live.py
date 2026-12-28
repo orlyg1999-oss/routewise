@@ -88,15 +88,16 @@ def test_live_dashboard():
 
 
 def test_route_is_idle_only_after_ninety_minutes():
-    from datetime import datetime, timedelta
+    from datetime import timedelta
 
+    from app.clock import utc_now
     from app.db import get_conn
 
     c = as_manager(TestClient(app))
     rid, route_id = _approved_route(c)
     c.post(f"/api/routes/{route_id}/open", json={})
     for minutes, status in ((80, "active"), (91, "idle")):
-        opened = (datetime.now() - timedelta(minutes=minutes)).isoformat(timespec="seconds")
+        opened = (utc_now() - timedelta(minutes=minutes)).isoformat(timespec="seconds")
         with get_conn() as conn:
             conn.execute("UPDATE routes SET built_at = ? WHERE id = ?", (opened, route_id))
         d = c.get(f"/api/rounds/{rid}/live").json()
