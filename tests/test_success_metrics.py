@@ -277,3 +277,32 @@ def test_waiting_answer_shows_on_a_done_stop_only():
 def test_answer_texts_do_not_address_one_gender():
     text = (FRONT / "surveyor.js").read_text(encoding="utf-8")
     assert not re.search(r"(?<![א-ת])ת[א-ת]{1,7}י(?![א-ת])", text)
+
+
+def test_old_amount_does_not_come_back_after_undo_and_a_new_yes():
+    """Found in Orly's review of #35: done, yes, the manager enters 1800, undo, done again, yes -> the old 1800
+    came back and counted. The amount belongs to the "yes" it was entered for."""
+    mgr, s, rid, route, stops = _setup("gap10")
+    pid = stops[0]
+    _mark(s, route, pid, "done")
+    _gap(s, route, pid, True)
+    assert mgr.put(f"/api/routes/{route}/stops/{pid}/debt", json={"amount": 1800}).status_code == 200
+    _gap(s, route, pid, True)                                  # the same "yes" sent again keeps the amount
+    _, r = _report(mgr, rid)
+    assert r["debt_total"] == 1800
+
+    _mark(s, route, pid, "undo")
+    _mark(s, route, pid, "done")
+    _gap(s, route, pid, True)
+    rep, r = _report(mgr, rid)
+    stop = next(x for x in r["stops"] if x["property_id"] == pid)
+    assert stop["gap"] is True and stop["debt_amount"] is None
+    assert r["debt_total"] == 0 and r["debt_missing"] == 1 and rep["metrics"]["debt_total"] == 0
+
+    rows = list(csv.reader(io.StringIO(mgr.get(f"/api/rounds/{rid}/report.csv").content.decode("utf-8-sig"))))
+    done_rows = [row for row in rows[1:] if row[7] == "בוצע"]
+    assert [row[-2:] for row in done_rows] == [["כן", ""]]
+    mrows = list(csv.reader(io.StringIO(mgr.get(f"/api/rounds/{rid}/metrics.csv").content.decode("utf-8-sig"))))
+    header = mrows[0]
+    debt_col = header.index("חובות חדשים (₪)")
+    assert float(mrows[1][debt_col]) == 0 and float(mrows[-1][debt_col]) == 0

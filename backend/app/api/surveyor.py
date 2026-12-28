@@ -267,9 +267,11 @@ def answer_gap(rid: int, pid: int, g: GapIn, user: dict = Depends(current_user))
         if st["marked_at"] and gap_at < st["marked_at"]:
             gap_at = st["marked_at"]  # answered on the phone right after "done": never before it
         found = None if g.found is None else (1 if g.found else 0)
-        conn.execute("""UPDATE route_stops SET gap_found = ?, gap_at = ?,
-                               debt_amount = CASE WHEN ? = 1 THEN debt_amount ELSE NULL END
-                        WHERE route_id = ? AND property_id = ?""", (found, gap_at, found, rid, pid))
+        # The amount belongs to the "yes" it was entered for. Keep it only when this "yes" repeats a "yes" that still
+        # counts (gap_answer before the update). After an undo and a new "done", an old amount must not come back.
+        keep_debt = found == 1 and gap_answer(st) is True
+        conn.execute("UPDATE route_stops SET gap_found = ?, gap_at = ?, debt_amount = ? WHERE route_id = ? AND property_id = ?",
+                     (found, gap_at, st["debt_amount"] if keep_debt else None, rid, pid))
         updated = conn.execute("SELECT * FROM route_stops WHERE route_id = ? AND property_id = ?", (rid, pid)).fetchone()
     # the whole route, like a mark: the phone's queue (mark-queue.js) takes only a route as "the server has it"
     return {**get_route(rid, user), "property_id": pid, "gap": gap_answer(updated)}
