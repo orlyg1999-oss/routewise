@@ -103,7 +103,7 @@ async function reroute() {
     toast(e.message, true);
   } finally {
     btn.disabled = false;
-    btn.textContent = "⟳ בניית המסלול מחדש מהמיקום שלי";
+    btn.textContent = "בנייה מחדש מהמיקום שלי";
   }
 }
 $("rerouteBtn").onclick = reroute;
@@ -136,8 +136,10 @@ const pending = () => S.route.stops.filter((s) => s.status === "pending");
 
 function render() {
   const r = S.route, total = r.stops.length, closed = total - r.counts.pending;
+  $("progTotal").textContent = `${closed} מתוך ${total} טופלו`;
   $("progText").textContent = `${r.counts.done} בוצעו · ${r.counts.not_done} לא בוצעו · ${r.counts.pending} נותרו`;
   $("progBar").style.width = `${(100 * closed) / Math.max(1, total)}%`;
+  $("progDone").style.width = `${(100 * r.counts.done) / Math.max(1, closed)}%`;  // the rest of the bar: not done
   // with one stop left there is nothing to re-order
   $("rerouteBtn").classList.toggle("hidden", pending().length < 2);
   $("startNote").textContent = startNote();
@@ -197,25 +199,27 @@ function renderNext() {
   $("nextCard").innerHTML = gapQuestion() + `
     <div class="next">
       <div class="label">הנכס הבא${next.skips ? " · חזרה לנכס שדילגת עליו" : ""}</div>
+      <div class="body">
       <div class="addr">${esc(next.address)}</div>
       <div class="meta">${esc(next.ext_id || "")}${use} · ערך צפוי ${money(next.score)}</div>
       <div class="btns">
         <a class="btn btn-nav" href="${n.waze}" target="_blank" rel="noopener">ניווט Waze</a>
         <a class="btn" href="${n.gmaps}" target="_blank" rel="noopener">Google Maps</a>
         <button class="btn-done" data-act="done" data-pid="${next.property_id}">✓ בוצע</button>
-        <button class="btn-not" data-act="not" data-pid="${next.property_id}">✕ לא בוצע</button>
+        <button class="btn-not" data-act="not" aria-expanded="${S.showReasons}" data-pid="${next.property_id}">✕ לא בוצע</button>
         <button data-act="skip" data-pid="${next.property_id}" ${pending().length < 2 ? "disabled" : ""}>דילוג לסוף ↓</button>
       </div>
-      ${S.showReasons ? `<div class="reasons">${REASONS.map(([k, l]) =>
-        `<button data-act="reason" data-reason="${k}" data-pid="${next.property_id}">${l}</button>`).join("")}</div>` : ""}
+      ${S.showReasons ? `<div class="reasons" role="group" aria-label="סיבה לכך שלא בוצע"><p>למה לא בוצע?</p><div>${REASONS.map(([k, l]) =>
+        `<button data-act="reason" data-reason="${k}" data-pid="${next.property_id}">${l}</button>`).join("")}</div></div>` : ""}
+      </div>
     </div>`;
 }
 
 function renderList() {
   const nextId = pending()[0]?.property_id;
-  const ordered = [...pending(), ...S.route.stops.filter((s) => s.status !== "pending")];
+  const closed = S.route.stops.filter((s) => s.status !== "pending");
   let i = 0;
-  $("listPane").innerHTML = ordered.map((s) => {
+  const row = (s) => {
     const isPending = s.status === "pending";
     const label = isPending ? ++i : s.status === "done" ? "✓" : "✕";
     const gap = s.gap === true ? " · נמצא פער" : s.gap === false ? " · לא נמצא פער" : "";
@@ -223,14 +227,16 @@ function renderList() {
       : s.status === "not_done" ? `לא בוצע · ${REASON_LABEL[s.reason] || ""}`
       : `ערך צפוי ${money(s.score)}${s.skips ? " · דילגת" : ""}`;
     const waiting = s.queued ? ` <span class="queued-tag">ממתין לשליחה</span>` : "";
-    return `<div class="stop ${s.status} ${s.property_id === nextId ? "is-next" : ""} ${s.queued ? "queued" : ""}">
+    return `<li class="stop ${s.status} ${s.property_id === nextId ? "is-next" : ""} ${s.queued ? "queued" : ""}">
       <div class="n">${label}</div>
       <div class="a"><b>${esc(s.address)}</b><small>${sub}${waiting}</small></div>
       ${s.status === "done" && s.gap == null ? `<span class="gap-mini">פער?
         <button data-act="gap_yes" data-pid="${s.property_id}">כן</button><button data-act="gap_no" data-pid="${s.property_id}">לא</button></span>` : ""}
       ${!isPending ? `<button data-act="undo" data-pid="${s.property_id}">ביטול</button>` : ""}
-    </div>`;
-  }).join("");
+    </li>`;
+  };
+  $("listPane").innerHTML = `<ol class="line">${pending().map(row).join("")}</ol>` +
+    (closed.length ? `<h2 class="closed-title">נכסים שטופלו (${closed.length})</h2><ul class="line">${closed.map(row).join("")}</ul>` : "");
 }
 
 function renderMap() {
@@ -397,9 +403,16 @@ document.addEventListener("click", (e) => {
   }
 });
 
-$("tabList").onclick = () => { $("tabList").classList.add("on"); $("tabMap").classList.remove("on");
-  $("listPane").classList.remove("hidden"); $("mapPane").classList.add("hidden"); };
-$("tabMap").onclick = () => { $("tabMap").classList.add("on"); $("tabList").classList.remove("on");
-  $("mapPane").classList.remove("hidden"); $("listPane").classList.add("hidden"); renderMap(); };
+function showTab(map) {
+  [["tabMap", map], ["tabList", !map]].forEach(([id, on]) => {
+    $(id).classList.toggle("on", on);
+    $(id).setAttribute("aria-pressed", String(on));
+  });
+  $("mapPane").classList.toggle("hidden", !map);
+  $("listPane").classList.toggle("hidden", map);
+  if (map) renderMap();
+}
+$("tabList").onclick = () => showTab(false);
+$("tabMap").onclick = () => showTab(true);
 
 init().catch((e) => toast(e.message, true));
