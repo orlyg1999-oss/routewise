@@ -6,12 +6,24 @@
 <title>RouteWise · כניסה</title>
 <link rel="stylesheet" href="a11y.css">
 <script src="a11y.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700;800&family=Suez+One&display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="style.css">
 <script src="common.js"></script>
 <style>
-  .login { max-width: 380px; margin: 40px auto; padding: 0 16px; }
-  .login form { display: grid; gap: 12px; }
-  .login button { min-height: 44px; }
+  /* the login form is a gate in a stone wall */
+  body { background: var(--stones) center top / 360px 144px var(--bg); min-height: 100vh; }
+  .login { max-width: 432px; padding: 34px 26px 60px; }
+  .login section.card {
+    border: 1px solid var(--line-strong); border-radius: 190px 190px 4px 4px; margin: 0;
+    padding: 84px 34px 34px; box-shadow: 0 0 0 9px var(--card), 0 0 0 10px var(--line-strong);
+  }
+  .login h2 { justify-content: center; font-size: 27px !important; margin: 0 0 18px !important; }
+  .login form { display: grid; gap: 14px; }
+  .login label.field { font-size: 16px; font-weight: 600; color: var(--ink); }
+  .login input { min-height: 48px; font-size: 17px; }
+  .login button { min-height: 52px; font-size: 18px; margin-top: 4px; }
+  html.large-text .login h2 { font-size: 32px !important; }
+  html.large-text .login label.field, html.large-text .login button { font-size: 20px; }
 </style>
 </head>
 <body>

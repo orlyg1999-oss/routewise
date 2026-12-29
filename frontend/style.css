@@ -1,32 +1,46 @@
+/* "Jerusalem stone": the colors of the city's stone walls, the blue of its ceramic street tiles and olive green.
+   Change the look through these tokens. Text on every background here is at least 4.5:1 (tests/test_design.py). */
 :root {
-  --bg: #f5f6f8;
-  --card: #ffffff;
-  --ink: #1d2330;
-  --muted: #667085;
-  --line: #e3e6eb;
-  --brand: #1f5fbf;
+  --bg: #efe6d6;          /* the wall */
+  --card: #fffbf3;        /* a freshly cut stone */
+  --soft: #f7efe1;        /* table heads, quiet areas inside a card */
+  --ink: #2e2118;
+  --muted: #655445;
+  --line: #dccdb4;
+  --line-strong: #8d7a62; /* edges of fields and buttons */
+  --brand: #1d5273;       /* ceramic blue: navigation and main actions */
   --brand-ink: #ffffff;
-  --ok: #1a7f4b;
-  --ok-bg: #e6f4ec;
-  --warn: #9a6100;
-  --warn-bg: #fff4dc;
-  --bad: #b42318;
-  --bad-bg: #fdecea;
-  --info-bg: #eaf1fb;
-  --next: #e0731a;
-  --pending: #98a2b3;
-  --radius: 10px;
+  --ok: #4b5f22;          /* olive: done */
+  --ok-bg: #ebefd8;
+  --warn: #7f4e00;
+  --warn-bg: #fbecc9;
+  --bad: #9c2a1b;
+  --bad-bg: #f9e3db;
+  --info-bg: #e0eaef;
+  --next: #ad4a16;        /* clay: the next property */
+  --pending: #76685a;
+  --radius: 6px;
+  --font: "Assistant", "Segoe UI", Arial, sans-serif;
+  --font-display: "Suez One", "Assistant", "Segoe UI", Arial, sans-serif;
+  /* rows of cut stone, drawn once here and used on the header's edge and behind the login gate */
+  --stones: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='144'%3E%3Cpath fill='%23dfcfb3' d='M0 0h360v144H0z'/%3E%3Cg fill='%23efe3cd'%3E%3Cpath d='M1 1h117v46H1zM121 1h77v46h-77zM201 1h158v46H201zM1 97h157v46H1zM161 97h77v46h-77zM241 97h118v46H241z'/%3E%3C/g%3E%3Cg fill='%23e9dbc1'%3E%3Cpath d='M-1 49h59v46H-1zM61 49h137v46H61zM201 49h77v46h-77zM281 49h80v46h-80z'/%3E%3C/g%3E%3C/svg%3E");
 }
 * { box-sizing: border-box; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
-  font-family: "Segoe UI", "Rubik", Arial, sans-serif; font-size: 15px; line-height: 1.45;
+  font-family: var(--font); font-size: 16px; line-height: 1.45;
 }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 400; }
 header.top {
-  background: var(--card); border-bottom: 1px solid var(--line);
+  position: relative; background: var(--card); margin-bottom: 12px;
   padding: 12px 20px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
 }
-header.top h1 { font-size: 20px; margin: 0; }
+/* a row of cut stone along the bottom of the header */
+header.top::after {
+  content: ""; position: absolute; inset-inline: 0; top: 100%; height: 12px;
+  background: var(--stones) 0 -36px / 180px 72px; border-bottom: 1px solid var(--line);
+}
+header.top h1 { font-size: 23px; margin: 0; }
 header.top h1 span { color: var(--brand); }
 header.top .sub { color: var(--muted); font-size: 14px; }
 main { max-width: 1180px; margin: 0 auto; padding: 16px; }
@@ -34,7 +48,7 @@ section.card {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 16px 18px; margin-bottom: 16px;
 }
-section.card h2 { font-size: 17px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+section.card h2 { font-size: 20px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
 section.card h2 .num {
   background: var(--brand); color: var(--brand-ink); width: 24px; height: 24px; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center; font-size: 13px;
@@ -43,26 +57,26 @@ section.card h2 .num {
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 label.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 input, select, button { font: inherit; }
-input[type=text], input[type=search], input[type=number], select {
-  border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; background: #fff; color: var(--ink);
+input[type=text], input[type=search], input[type=number], input[type=password], select {
+  border: 1px solid var(--line-strong); border-radius: 5px; min-height: 40px; padding: 7px 9px; background: #fff; color: var(--ink);
 }
 input[type=number] { width: 80px; }
 button {
-  border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px;
-  padding: 8px 14px; cursor: pointer;
+  border: 1px solid var(--line-strong); background: var(--card); color: var(--ink); border-radius: 5px;
+  padding: 8px 14px; min-height: 40px; font-weight: 600; cursor: pointer;
 }
-button:hover { border-color: #c5cad3; }
+button:hover { background: var(--soft); }
 button.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
-button.primary:hover { filter: brightness(1.08); }
+button.primary:hover { background: var(--brand); filter: brightness(1.15); }
 button.danger { color: var(--bad); border-color: var(--bad); }
 button.danger:hover { background: var(--bad-bg); }
 button:disabled { opacity: .5; cursor: default; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: right; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { color: var(--muted); font-weight: 600; font-size: 13px; background: #fafbfc; position: sticky; top: 0; }
+th { color: var(--muted); font-weight: 600; font-size: 13px; background: var(--soft); position: sticky; top: 0; }
 td.num, th.num { text-align: left; direction: ltr; white-space: nowrap; }
 tr.clickable { cursor: pointer; }
-tr.clickable:hover td { background: #f7f9fc; }
+tr.clickable:hover td { background: var(--soft); }
 .scroll { max-height: 440px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 .chip {
   display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
@@ -71,11 +85,11 @@ tr.clickable:hover td { background: #f7f9fc; }
 .chip.ok { background: var(--ok-bg); color: var(--ok); }
 .chip.warn { background: var(--warn-bg); color: var(--warn); }
 .chip.bad { background: var(--bad-bg); color: var(--bad); }
-.chip.muted { background: #eef0f3; color: var(--muted); }
-.bar { height: 6px; background: #eef0f3; border-radius: 3px; overflow: hidden; min-width: 60px; }
+.chip.muted { background: var(--bg); color: var(--muted); }
+.bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; min-width: 60px; }
 .bar > i { display: block; height: 100%; background: var(--brand); }
-.breakdown { background: #fafbfc; padding: 10px 14px; font-size: 13.5px; }
-.breakdown table td, .breakdown table th { border-bottom-color: #edf0f3; padding: 4px 6px; background: transparent; }
+.breakdown { background: var(--soft); padding: 10px 14px; font-size: 13.5px; }
+.breakdown table td, .breakdown table th { border-bottom-color: var(--line); padding: 4px 6px; background: transparent; }
 .formula { direction: rtl; margin-top: 6px; color: var(--muted); }
 .formula b { color: var(--ink); }
 .grid2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
@@ -102,12 +116,12 @@ tr.clickable:hover td { background: #f7f9fc; }
 .dot.done { background: var(--ok); }
 .dot.not_done { background: var(--pending); }
 .toast {
-  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #1d2330; color: #fff;
+  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff;
   padding: 10px 16px; border-radius: 8px; z-index: 9999; font-size: 14px; display: none; max-width: 92vw;
 }
 .toast.error { background: var(--bad); }
 .stat { display: flex; flex-direction: column; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; min-width: 110px; }
-.stat b { font-size: 20px; }
+.stat b { font-weight: 800; font-size: 24px; line-height: 1.2; }
 .stat span { color: var(--muted); font-size: 12.5px; }
 .hidden { display: none !important; }
 .locked-note { background: var(--warn-bg); color: var(--warn); padding: 8px 12px; border-radius: 8px; font-size: 14px; margin-bottom: 10px; }
@@ -119,7 +133,7 @@ tr.clickable:hover td { background: #f7f9fc; }
 .num-marker.done { background: var(--ok); }
 .num-marker.not_done { background: var(--pending); }
 .num-marker.next { background: var(--next); width: 34px !important; height: 34px !important; font-size: 15px; }
-.start-marker { background: #1d2330; color: #fff; border-radius: 6px; padding: 2px 6px; font-size: 12px; white-space: nowrap; }
+.start-marker { background: var(--ink); color: #fff; border-radius: 6px; padding: 2px 6px; font-size: 12px; white-space: nowrap; }
 a { color: var(--brand); }
 
 /* Display preferences (header toggles, saved per device in common.js). */
@@ -131,6 +145,10 @@ a { color: var(--brand); }
 /* High contrast: darker text, solid borders, no faded rows. Ratios are >= 7:1 on white. */
 html.high-contrast {
   --bg: #ffffff;
+  --card: #ffffff;
+  --soft: #ffffff;
+  --stones: none;
+  --line-strong: #000000;
   --ink: #000000;
   --muted: #1d2330;
   --line: #1d2330;
@@ -163,10 +181,10 @@ html.large-text th { font-size: 16px; }
 html.large-text .chip { font-size: 15px; }
 html.large-text .toast { font-size: 18px; }
 html.large-text .breakdown { font-size: 16.5px; }
-html.large-text header.top h1 { font-size: 24px; }
+html.large-text header.top h1 { font-size: 27px; }
 html.large-text header.top .sub { font-size: 17px; }
-html.large-text section.card h2 { font-size: 21px; }
-html.large-text .stat b { font-size: 24px; }
+html.large-text section.card h2 { font-size: 24px; }
+html.large-text .stat b { font-size: 29px; }
 html.large-text .stat span { font-size: 15px; }
 
 /* ---------- keyboard accessibility (IS 5568 / WCAG 2.4.1, 2.4.7) ---------- */
@@ -175,7 +193,7 @@ html.large-text .stat span { font-size: 15px; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, tr:focus-visible {
   outline: 3px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 5px #fff;
 }
-tr.clickable:focus-visible td { background: #eaf1fb; }
+tr.clickable:focus-visible td { background: var(--info-bg); }
 /* Target of the skip link: focusable from script, but no ring when jumped to. */
 main:focus { outline: none; }
 
@@ -188,10 +206,10 @@ main:focus { outline: none; }
 
 /* A link that looks like a button (instead of nesting <button> inside <a>). */
 a.button {
-  display: inline-block; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px;
-  padding: 8px 14px; text-decoration: none;
+  display: inline-block; border: 1px solid var(--line-strong); background: var(--card); color: var(--ink); border-radius: 5px;
+  padding: 8px 14px; font-weight: 600; text-decoration: none;
 }
-a.button:hover { border-color: #c5cad3; }
+a.button:hover { background: var(--soft); }
 
 /* Printable route (surveyor screen, "הדפסת המסלול"): an A4 right-to-left sheet. The sheet is built by
    print-route.js; only while body.print-route is set does printing hide the app and show the sheet. */
