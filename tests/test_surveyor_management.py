@@ -159,3 +159,40 @@ def test_seed_migration_matches_default_list():
     sql = dict(load("sqlite"))["0008_surveyors_managed"]
     for name in db.DEFAULT_SURVEYORS:
         assert sql.count(f"'{name}'") == 2, name  # in the SELECT and in the NOT EXISTS check
+
+
+def test_deactivated_surveyor_is_logged_out_and_cant_log_in():
+    c = as_manager(TestClient(app))
+    s = _add(c, "נעה חסומה")
+    creds = {"username": "noa-out", "password": SURVEYOR_PASSWORD}
+    assert c.post("/api/users", json={**creds, "full_name": "נעה", "role": "surveyor",
+                                      "surveyor_id": s["id"]}).status_code == 200
+    phone = TestClient(app)
+    assert phone.post("/api/auth/login", json=creds).status_code == 200
+    assert phone.get(f"/api/surveyor/{s['id']}/routes").status_code == 200
+
+    c.patch(f"/api/surveyors/{s['id']}", json={"active": False})
+    assert phone.get("/api/auth/me").status_code == 401                     # out at once
+    for _ in range(6):                                                      # not counted as a wrong password
+        r = phone.post("/api/auth/login", json=creds)
+        assert r.status_code == 403 and "מושבת" in r.json()["detail"] and "set-cookie" not in r.headers
+    r = phone.post("/api/auth/login", json={**creds, "password": "wrong-password"})
+    assert r.status_code == 401 and "מושבת" not in r.json()["detail"]       # a guesser learns nothing
+    assert next(u for u in c.get("/api/users").json() if u["username"] == "noa-out")["surveyor_inactive"] is True
+
+    c.patch(f"/api/surveyors/{s['id']}", json={"active": True})
+    assert phone.get("/api/auth/me").status_code == 401                     # the old session does not come back
+    assert phone.post("/api/auth/login", json=creds).status_code == 200
+
+
+def test_session_of_an_inactive_surveyor_is_refused_even_if_it_still_exists():
+    c = as_manager(TestClient(app))
+    s = _add(c, "ליאת ישירה")
+    creds = {"username": "liat-direct", "password": SURVEYOR_PASSWORD}
+    c.post("/api/users", json={**creds, "full_name": "ליאת", "role": "surveyor", "surveyor_id": s["id"]})
+    phone = TestClient(app)
+    phone.post("/api/auth/login", json=creds)
+    with db.get_conn() as conn:
+        conn.execute("UPDATE surveyors SET active = 0 WHERE id = ?", (s["id"],))
+    assert phone.get("/api/auth/me").status_code == 401
+    assert c.get("/api/auth/me").status_code == 200  # managers have no surveyor and are not affected
