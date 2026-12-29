@@ -1,46 +1,52 @@
-/* "Jerusalem stone": the colors of the city's stone walls, the blue of its ceramic street tiles and olive green.
+/* "Jerusalem stone", classic and gentle: the light colors of the city's stone walls, the blue of its ceramic street tiles and olive green.
    Change the look through these tokens. Text on every background here is at least 4.5:1 (tests/test_design.py). */
 :root {
-  --bg: #efe6d6;          /* the wall */
-  --card: #fffbf3;        /* a freshly cut stone */
-  --soft: #f7efe1;        /* table heads, quiet areas inside a card */
-  --ink: #2e2118;
-  --muted: #655445;
-  --line: #dccdb4;
-  --line-strong: #8d7a62; /* edges of fields and buttons */
-  --brand: #1d5273;       /* ceramic blue: navigation and main actions */
+  --bg: #f6f0e5;          /* the wall */
+  --card: #fffdf9;        /* a freshly cut stone */
+  --soft: #faf5eb;        /* table heads, quiet areas inside a card */
+  --ink: #382c22;
+  --muted: #6b5c4d;
+  --line: #e7dcc8;
+  --line-strong: #97866f; /* edges of fields and buttons */
+  --brand: #2f5b76;       /* ceramic blue: navigation and main actions */
   --brand-ink: #ffffff;
-  --ok: #4b5f22;          /* olive: done */
-  --ok-bg: #ebefd8;
-  --warn: #7f4e00;
-  --warn-bg: #fbecc9;
-  --bad: #9c2a1b;
-  --bad-bg: #f9e3db;
-  --info-bg: #e0eaef;
-  --next: #ad4a16;        /* clay: the next property */
-  --pending: #76685a;
+  --ok: #55682f;          /* olive: done */
+  --ok-bg: #f0f3e3;
+  --warn: #7d5412;
+  --warn-bg: #fbf1d9;
+  --bad: #97382b;
+  --bad-bg: #f9eae4;
+  --info-bg: #e8eff2;
+  --next: #a34f28;        /* clay: the next property */
+  --pending: #7a6c5e;
   --radius: 6px;
   --font: "Assistant", "Segoe UI", Arial, sans-serif;
-  --font-display: "Suez One", "Assistant", "Segoe UI", Arial, sans-serif;
+  --font-display: "Frank Ruhl Libre", "David", "Times New Roman", serif;
   /* rows of cut stone, drawn once here and used on the header's edge and behind the login gate */
-  --stones: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='144'%3E%3Cpath fill='%23dfcfb3' d='M0 0h360v144H0z'/%3E%3Cg fill='%23efe3cd'%3E%3Cpath d='M1 1h117v46H1zM121 1h77v46h-77zM201 1h158v46H201zM1 97h157v46H1zM161 97h77v46h-77zM241 97h118v46H241z'/%3E%3C/g%3E%3Cg fill='%23e9dbc1'%3E%3Cpath d='M-1 49h59v46H-1zM61 49h137v46H61zM201 49h77v46h-77zM281 49h80v46h-80z'/%3E%3C/g%3E%3C/svg%3E");
+  --stones: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='144'%3E%3Cpath fill='%23ebe1cf' d='M0 0h360v144H0z'/%3E%3Cg fill='%23f7f1e6'%3E%3Cpath d='M1 1h117v46H1zM121 1h77v46h-77zM201 1h158v46H201zM1 97h157v46H1zM161 97h77v46h-77zM241 97h118v46H241z'/%3E%3C/g%3E%3Cg fill='%23f4ecde'%3E%3Cpath d='M-1 49h59v46H-1zM61 49h137v46H61zM201 49h77v46h-77zM281 49h80v46h-80z'/%3E%3C/g%3E%3C/svg%3E");
 }
 * { box-sizing: border-box; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
   font-family: var(--font); font-size: 16px; line-height: 1.45;
 }
-h1, h2, h3 { font-family: var(--font-display); font-weight: 400; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 500; }
 header.top {
   position: relative; background: var(--card); margin-bottom: 12px;
   padding: 12px 20px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
 }
 /* a row of cut stone along the bottom of the header */
 header.top::after {
-  content: ""; position: absolute; inset-inline: 0; top: 100%; height: 12px;
-  background: var(--stones) 0 -36px / 180px 72px; border-bottom: 1px solid var(--line);
+  content: ""; position: absolute; inset-inline: 0; top: 100%; height: 7px;
+  background: var(--stones) 0 -24px / 120px 48px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
 }
-header.top h1 { font-size: 23px; margin: 0; }
+/* a little greenery on the stone, as in the lanes of the German Colony (decoration only) */
+header.top::before {
+  content: ""; position: absolute; left: 0; top: calc(100% - 15px); width: 190px; height: 28px; z-index: 1;
+  background: url("vine-top.svg") left top / 190px 28px no-repeat; pointer-events: none;
+}
+html.high-contrast header.top::before { display: none; }
+header.top h1 { font-size: 25px; margin: 0; }
 header.top h1 span { color: var(--brand); }
 header.top .sub { color: var(--muted); font-size: 14px; }
 main { max-width: 1180px; margin: 0 auto; padding: 16px; }
@@ -48,7 +54,7 @@ section.card {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 16px 18px; margin-bottom: 16px;
 }
-section.card h2 { font-size: 20px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+section.card h2 { font-size: 21px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
 section.card h2 .num {
   background: var(--brand); color: var(--brand-ink); width: 24px; height: 24px; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center; font-size: 13px;
@@ -121,7 +127,7 @@ tr.clickable:hover td { background: var(--soft); }
 }
 .toast.error { background: var(--bad); }
 .stat { display: flex; flex-direction: column; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; min-width: 110px; }
-.stat b { font-weight: 800; font-size: 24px; line-height: 1.2; }
+.stat b { font-weight: 700; font-size: 24px; line-height: 1.2; }
 .stat span { color: var(--muted); font-size: 12.5px; }
 .hidden { display: none !important; }
 .locked-note { background: var(--warn-bg); color: var(--warn); padding: 8px 12px; border-radius: 8px; font-size: 14px; margin-bottom: 10px; }

@@ -61,3 +61,15 @@ def test_fonts_never_hold_back_a_page_on_weak_reception(page):
     links = re.findall(r"<link[^>]*fonts\.googleapis\.com[^>]*>", html)
     assert len(links) == 1 and 'media="print"' in links[0] and "display=swap" in links[0]
     assert REGULAR and '"Segoe UI", Arial, sans-serif' in (FRONT / "style.css").read_text(encoding="utf-8")
+
+
+def test_the_greenery_is_decoration_only():
+    """The plants never catch a tap, are off in high contrast, and hold nothing but shapes."""
+    css, login = ((FRONT / f).read_text(encoding="utf-8") for f in ("style.css", "login.html"))
+    for text, image, rule in ((css, "vine-top.svg", "header.top::before"), (login, "vine-gate.svg", ".login::after")):
+        block = text[text.index(rule + " {"):]
+        block = block[:block.index("}")]
+        assert image in block and "pointer-events: none" in block
+        assert f"html.high-contrast {rule} {{ display: none; }}" in text
+        svg = (FRONT / image).read_text(encoding="utf-8")
+        assert set(re.findall(r"<([a-z]+)", svg)) <= {"svg", "g", "path"}
