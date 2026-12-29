@@ -21,24 +21,39 @@ Object.defineProperty(navigator, "geolocation", { value: {
   getCurrentPosition: (ok, no) => setTimeout(() => { const p = shared.position; p ? ok({ coords: { latitude: p[0], longitude: p[1] } }) : no({}); }, 5) } });
 
 // ---------- the map: popups and icons become real HTML, as Leaflet does ----------
+// Each map remembers its element (the surveyor's "map", the manager's "rankMap" and "liveMap"), and its markers are
+// drawn inside it. Popups and tooltips become real HTML there, as Leaflet does.
 const map = { markers: [], tiles: [] };
-window.L = {
-  map: () => ({ fitBounds() {}, invalidateSize() {} }),
-  tileLayer: (u) => { map.tiles.push(u); return { addTo() {} }; },
-  layerGroup: () => ({ addTo() { return this; }, clearLayers() { map.markers = []; document.querySelectorAll(".fake-marker").forEach((x) => x.remove()); } }),
-  divIcon: (o) => o,
-  polyline: () => ({ addTo() {} }),
-  marker: (at, o) => ({
-    bindPopup(html) { this.popup = html; return this; },
-    addTo() {
+function fakeMarker(html) {
+  return {
+    bindPopup(h) { this.popup = h; return this; },
+    bindTooltip(h) { this.tooltip = h; return this; },
+    on() { return this; },
+    addTo(layer) {
       const el = document.createElement("div");
       el.className = "fake-marker";
-      el.innerHTML = o.icon.html + (this.popup || "");
-      document.getElementById("map").append(el);
+      el.innerHTML = html + (this.popup || "") + (this.tooltip ? `<span class="fake-tooltip">${this.tooltip}</span>` : "");
+      document.getElementById((layer && layer.el) || "map").append(el);
       map.markers.push(el);
       return this;
     },
+  };
+}
+window.L = {
+  map: (el) => ({ el, fitBounds() {}, invalidateSize() {}, setView() { return this; } }),
+  tileLayer: (u) => { map.tiles.push(u); return { addTo() {} }; },
+  layerGroup: () => ({
+    addTo(m) { this.el = m && m.el; return this; },
+    clearLayers() {
+      const id = this.el || "map";   // only this layer's markers: the manager screen has two maps
+      map.markers = map.markers.filter((x) => x.isConnected && x.parentElement.id !== id);
+      document.querySelectorAll(`#${id} .fake-marker`).forEach((x) => x.remove());
+    },
   }),
+  divIcon: (o) => o,
+  polyline: () => ({ addTo() {} }),
+  marker: (at, o) => fakeMarker(o.icon.html),
+  circleMarker: () => fakeMarker(""),
 };
 
 // ---------- the fake server ----------
