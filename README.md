@@ -82,6 +82,8 @@ python -m venv .venv
 .venv/Scripts/python -m pytest -q
 ```
 
+בדיקות מסך הסוקר (`tests/test_surveyor_screen.py`) רצות בדפדפן אמיתי ברקע. הן משתמשות ב-Chrome או ב-Edge שכבר מותקן במחשב, בלי התקנה נוספת. אם אין דפדפן כזה, הן מדולגות.
+
 > ב-macOS או Linux מחליפים את `.venv/Scripts/` ב-`.venv/bin/`.
 
 בהרצה מקומית בלי הגדרות, הנתונים נשמרים בקובץ SQLite מקומי (`routewise.db`, לא עולה ל-GitHub). כדי להתחיל מאפס, מוחקים אותו. בפעם הראשונה הדף יציע ליצור את המשתמש המנהל הראשון.
