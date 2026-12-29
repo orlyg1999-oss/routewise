@@ -1,39 +1,60 @@
-"""The shared colors stay readable: WCAG AA contrast in the normal palette, AAA for text in high contrast."""
+"""The base design: text stays readable on every background, in the regular colors and in high
+contrast, and the screens take their colors from style.css instead of writing their own."""
 import re
 from pathlib import Path
 
-CSS = (Path(__file__).resolve().parent.parent / "frontend" / "style.css").read_text(encoding="utf-8")
+import pytest
+
+FRONT = Path(__file__).resolve().parent.parent / "frontend"
+PAGES = ("index.html", "login.html", "manager.html", "surveyor.html", "accessibility.html")
 
 
-def _palette(selector):
-    block = CSS[CSS.index(selector + " {"):]
-    return dict(re.findall(r"--([\w-]+):\s*(#[0-9a-fA-F]{6})", block[:block.index("}")]))
+def tokens(selector):
+    css = re.sub(r"/\*.*?\*/", "", (FRONT / "style.css").read_text(encoding="utf-8"), flags=re.S)
+    block = re.search(re.escape(selector) + r"\s*\{(.*?)\n\}", css, re.S).group(1)
+    return dict(re.findall(r"--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;", block))
 
 
-def _contrast(a, b):
-    def lum(h):
-        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
-        r, g, b = (x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c)
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b
-    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+REGULAR = tokens(":root")
+HIGH = {**REGULAR, **tokens("html.high-contrast")}
+
+
+def contrast(a, b):
+    def light(c):
+        parts = [int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b_ = [p / 12.92 if p <= 0.03928 else ((p + 0.055) / 1.055) ** 2.4 for p in parts]
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b_
+    hi, lo = sorted((light(a), light(b)), reverse=True)
     return (hi + 0.05) / (lo + 0.05)
 
 
-NORMAL = _palette(":root")
-HIGH = {**NORMAL, **_palette("html.high-contrast")}
+# (text, background) pairs the screens really use
+ON_SURFACES = [(t, s) for t in ("ink", "muted", "brand", "ok", "warn", "bad", "next") for s in ("card", "soft", "bg")]
+CHIPS = [("ok", "ok-bg"), ("warn", "warn-bg"), ("bad", "bad-bg"), ("brand", "info-bg")]
+WHITE_ON = ("brand", "brand-dark", "ok", "next", "pending", "ink", "bad")      # buttons, map numbers, messages
 
 
-def test_text_and_filled_buttons_are_readable():
-    for p, need in ((NORMAL, 4.5), (HIGH, 7)):
-        for text in ("ink", "muted", "brand"):
-            for back in ("bg", "card", "soft"):
-                assert _contrast(p[text], p[back]) >= need, (text, back)
-        for name in ("ok", "warn", "bad"):
-            assert _contrast(p[name], p[name + "-bg"]) >= need, name
-        assert _contrast(p["brand"], p["info-bg"]) >= need
-        for fill in ("brand", "brand-dark", "ok", "bad", "next", "pending"):  # white text on them, or they on white
-            assert _contrast(p[fill], "#ffffff") >= need, fill
+@pytest.mark.parametrize("name,colors,least", [("regular", REGULAR, 4.5), ("high contrast", HIGH, 7)])
+def test_text_is_readable_on_every_background(name, colors, least):
+    pairs = [(t, s, contrast(colors[t], colors[s])) for t, s in ON_SURFACES + CHIPS]
+    pairs += [("white", s, contrast("#ffffff", colors[s])) for s in WHITE_ON]
+    weak = [f"{t} on {s}: {c:.2f}" for t, s, c in pairs if c < least]
+    assert weak == [], f"{name}: below {least}:1"
 
 
-def test_borders_of_controls_are_visible():
-    assert _contrast(NORMAL["control"], "#ffffff") >= 3
+def test_edges_of_fields_and_buttons_can_be_seen():
+    for colors in (REGULAR, HIGH):
+        assert contrast(colors["line-strong"], colors["card"]) >= 3      # WCAG 1.4.11
+
+
+def test_the_maps_use_the_colors_of_the_design():
+    for name in ("manager.js", "surveyor.js"):
+        js = (FRONT / name).read_text(encoding="utf-8")
+        assert "cssColor(" in js
+        assert set(re.findall(r"#[0-9a-fA-F]{6}\b", js)) == set(), name
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_pages_need_no_font_from_another_site(page):
+    """The phone's own font is used, so nothing waits for a download on weak reception."""
+    assert "fonts.googleapis.com" not in (FRONT / page).read_text(encoding="utf-8")

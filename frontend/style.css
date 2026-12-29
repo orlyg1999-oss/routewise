@@ -6,7 +6,7 @@
   --ink: #152733;
   --muted: #56646e;
   --line: #dfdbd0;          /* separators */
-  --control: #858c8d;       /* borders of buttons and inputs, 3:1 */
+  --line-strong: #858c8d;       /* borders of buttons and inputs, 3:1 */
   --brand: #0b5c73;
   --brand-dark: #084456;
   --brand-ink: #ffffff;
@@ -24,7 +24,7 @@
 * { box-sizing: border-box; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
-  font-family: "Segoe UI", "Rubik", Arial, sans-serif; font-size: 15px; line-height: 1.45;
+  font-family: "Segoe UI", "Rubik", Arial, sans-serif; font-size: 16px; line-height: 1.45;
 }
 header.top {
   background: var(--card); border-top: 4px solid var(--brand); border-bottom: 1px solid var(--line);
@@ -48,12 +48,12 @@ section.card h2 .num {
 label.field { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
 input, select, button { font: inherit; }
 input[type=text], input[type=password], input[type=search], input[type=number], select {
-  border: 1px solid var(--control); border-radius: 10px; padding: 7px 11px; min-height: 40px;
+  border: 1px solid var(--line-strong); border-radius: 10px; padding: 7px 11px; min-height: 40px;
   background: #fff; color: var(--ink); font-weight: 400;
 }
 input[type=number] { width: 80px; }
 button, a.button {
-  border: 1px solid var(--control); background: #fff; color: var(--ink); border-radius: 10px;
+  border: 1px solid var(--line-strong); background: #fff; color: var(--ink); border-radius: 10px;
   padding: 7px 15px; min-height: 40px; font-weight: 600; cursor: pointer;
   transition: background-color .15s, border-color .15s;
 }
@@ -143,7 +143,7 @@ html.high-contrast {
   --muted: #1d2330;
   --soft: #ffffff;
   --line: #1d2330;
-  --control: #000000;
+  --line-strong: #000000;
   --brand: #0a4254;
   --brand-dark: #000000;
   --ok: #0b5130;
