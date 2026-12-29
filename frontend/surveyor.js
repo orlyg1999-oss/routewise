@@ -3,12 +3,98 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 // S.base is the route as the server last told us; S.route is what the surveyor sees: S.base plus the marks that
 // are still waiting on the phone to be sent (see mark-queue.js).
-const S = { route: null, base: null, q: null, map: null, layer: null, showReasons: false, lockUntil: 0, pressed: {}, bgSent: 0 };
+const S = { route: null, base: null, q: null, map: null, layer: null, showReasons: false, lockUntil: 0, pressed: {}, bgSent: 0,
+  offline: false, sentCount: 0 };
 const REASONS = [["locked", "נעול"], ["no_answer", "אין מענה"], ["refused", "סירוב"], ["other", "אחר"]];
 const REASON_LABEL = Object.fromEntries(REASONS);
 
+// ---------- opening without reception: the server first, and the copy on this phone when it does not answer ----------
+const LOAD_TIMEOUT_MS = 10000, RECONNECT_MS = 30000;
+const copy = RouteCache.createRouteCache({ storage: phoneStorage() });
+
+function phoneStorage() {
+  try { return window.localStorage; } catch (e) { return null; }
+}
+
+// No answer, or an answer that is not from our server (a Wi-Fi login page): the same as no reception.
+const noAnswer = (e) => e.network === true || e.status >= 500;
+
+async function load(path, isOurs) {
+  const r = await api(path, { timeoutMs: LOAD_TIMEOUT_MS });
+  if (!isOurs(r)) throw noConnection();
+  return r;
+}
+
+// isOurs checks the answer, keep saves it on the phone, saved reads the phone's copy.
+async function serverOrCopy(path, isOurs, keep, saved) {
+  if (S.offline && saved()) return saved();   // already known: do not make the surveyor wait for each request
+  try {
+    const r = await load(path, isOurs);
+    keep(r);
+    return r;
+  } catch (e) {
+    if (!noAnswer(e) || !saved()) throw e;
+    goOffline();
+    return saved();
+  }
+}
+
+const loadMe = () => serverOrCopy("/api/auth/me", (r) => Number.isInteger(r.id), copy.saveUser, copy.user);
+const loadList = (sid) => serverOrCopy(`/api/surveyor/${sid}/routes`, (r) => Array.isArray(r.routes), copy.saveList,
+  () => { const l = copy.list(); return l && l.surveyor.id === sid ? l : null; });
+const loadRoute = (rid) => serverOrCopy(`/api/routes/${rid}`, (r) => r.id === rid, copy.saveRoute, () => copy.route(rid));
+
+function goOffline() {
+  S.offline = true;
+  clearTimeout(S.reconnectTimer);
+  S.reconnectTimer = setTimeout(reconnect, RECONNECT_MS);
+  if (S.q) renderSync();
+}
+
+function backOnline() {
+  S.offline = false;
+  clearTimeout(S.reconnectTimer);
+  renderSync();
+}
+
+// The screen was opened from the phone's copy: get the real route as soon as the server answers.
+async function reconnect() {
+  if (!S.offline || S.reconnecting) return;
+  S.reconnecting = true;
+  const sent = S.sentCount;
+  try {
+    const me = await load("/api/auth/me", (r) => Number.isInteger(r.id));
+    if (me.id !== S.userId || !S.base) return location.reload();
+    const r = await load(`/api/routes/${S.base.id}`, (x) => x.id === S.base.id);
+    copy.saveUser(me);
+    if (S.sentCount === sent) {  // otherwise the answer to a mark sent meanwhile is newer than this one
+      copy.saveRoute(r);
+      setBase(r);
+    }
+    backOnline();
+    S.q.flush();
+  } catch (e) {
+    if (noAnswer(e)) goOffline();
+    else { backOnline(); toast(e.message, true); }
+  } finally {
+    S.reconnecting = false;
+  }
+}
+
+function showLoadError(e) {
+  show("pickView");
+  const text = noAnswer(e) ? "אין קליטה, והמסלול הזה עדיין לא שמור בטלפון. מסלול נשמר אחרי שפותחים אותו פעם אחת עם קליטה."
+    : e.message;
+  $("pickView").innerHTML = `<p role="alert" style="font-size:17px">${esc(text)}</p>
+    <button type="button" class="primary" onclick="location.reload()">ניסיון נוסף</button>`;
+}
+
 async function init() {
-  const me = await requireUser();
+  const me = await loadMe();
+  S.userId = me.id;
+  if (me.role === "surveyor" && "serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js").catch(() => { /* the screen works, only not without reception */ });
+  }
   startQueue(me);
   $("logoutBtn").onclick = () => {
     const n = S.q.waiting().length;
@@ -38,7 +124,7 @@ function show(id) {
 }
 
 async function pickRoute(sid) {
-  const { surveyor, routes } = await api(`/api/surveyor/${sid}/routes`);
+  const { surveyor, routes } = await loadList(sid);
   $("whoami").textContent = surveyor.name;
   show("pickView");
   if (!routes.length) {
@@ -46,7 +132,8 @@ async function pickRoute(sid) {
       <button onclick="location.reload()">רענון</button>`;
     return;
   }
-  $("pickView").innerHTML = `<h2 style="font-size:18px">המסלולים שלך</h2><div class="pick-list">` +
+  $("pickView").innerHTML = (S.offline ? `<p class="hint" role="status">אין קליטה. אלה המסלולים שנשמרו בטלפון.</p>` : "") +
+    `<h2 style="font-size:18px">המסלולים שלך</h2><div class="pick-list">` +
     routes.map((r) => `<button data-rid="${r.id}"><b>${esc(r.neighborhood)}</b> · ${esc(r.round_name)}
       <span class="hint">${r.built_at ? `· נותרו ${r.pending}` : "· חדש"}</span></button>`).join("") + "</div>";
   $("pickView").onclick = (e) => {
@@ -65,10 +152,11 @@ function getPosition() {
 }
 
 async function openRoute(rid) {
-  let r = await api(`/api/routes/${rid}`);
+  let r = await loadRoute(rid);
   if (!r.built) {
     toast("בונה מסלול מהמיקום שלך…");
     r = await api(`/api/routes/${rid}/open`, { json: await getPosition() });
+    copy.saveRoute(r);
   }
   setBase(r);
   show("routeView");
@@ -94,7 +182,9 @@ async function reroute() {
   try {
     const pos = await getPosition();
     if (pos.lat === undefined) throw new Error("המיקום שלך לא זמין. צריך לאפשר לדפדפן גישה למיקום ולנסות שוב");
-    setBase(await api(`/api/routes/${S.route.id}/reroute`, { json: pos }));
+    const r = await api(`/api/routes/${S.route.id}/reroute`, { json: pos });
+    copy.saveRoute(r);
+    setBase(r);
     S.showReasons = false;
     S.fitted = false;
     render();
@@ -117,7 +207,7 @@ async function printRoute() {
   let roundName = "";
   try {
     const sid = params.get("surveyor");
-    if (sid) roundName = ((await api(`/api/surveyor/${sid}/routes`)).routes.find((x) => x.id === r.id) || {}).round_name || "";
+    if (sid) roundName = ((await loadList(+sid)).routes.find((x) => x.id === r.id) || {}).round_name || "";
   } catch (e) { /* offline: print without the round name */ }
   $("printSheet").innerHTML = RoutePrint.buildPrintSheet(r, { roundName, date: new Date(), reasons: REASON_LABEL });
   const oldTitle = document.title;
@@ -234,6 +324,10 @@ function renderList() {
 }
 
 function renderMap() {
+  if (typeof L === "undefined") {   // the map library did not reach this phone yet
+    $("map").innerHTML = `<p class="hint" style="padding:16px">המפה לא זמינה בלי קליטה. הרשימה עובדת כרגיל.</p>`;
+    return;
+  }
   if (!S.map) {
     S.map = L.map("map");
     osmLayer().addTo(S.map);
@@ -264,8 +358,7 @@ function renderMap() {
 // ---------- marks: saved on the phone first, then sent (works without reception) ----------
 
 function startQueue(me) {
-  let storage = null;
-  try { storage = window.localStorage; } catch (e) { /* blocked: the queue keeps marks until the page is closed */ }
+  const storage = phoneStorage();  // null when blocked: the queue keeps marks until the page is closed
   S.q = MarkQueue.createMarkQueue({
     userId: me.id, storage, send: MarkQueue.httpSender((...a) => window.fetch(...a)),
     onChange: () => { refreshView(); renderSync(); },
@@ -287,8 +380,12 @@ function startQueue(me) {
     },
   });
   // Try again when the connection is back or the surveyor returns to the screen.
-  window.addEventListener("online", () => S.q.flush());
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && S.q.waiting().length) S.q.flush(); });
+  window.addEventListener("online", () => { S.q.flush(); reconnect(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    if (S.q.waiting().length) S.q.flush();
+    reconnect();
+  });
   renderSync();
 }
 
@@ -300,6 +397,9 @@ function onMarkResult(item, res) {
     if (S.base && item.routeId === S.base.id) {
       const { mark_result, ...route } = r;
       S.base = route;
+      copy.saveRoute(route);
+      S.sentCount += 1;
+      if (S.offline) backOnline();
     }
     const mine = S.pressed[item.id];
     delete S.pressed[item.id];
@@ -343,6 +443,10 @@ function renderSync() {
   const st = S.q.state(), rejected = S.q.rejected();
   const addr = (pid) => (S.base && S.base.stops.find((x) => x.property_id === pid) || {}).address || "נכס במסלול אחר";
   let html = "";
+  if (S.offline) {
+    html += `<div class="sync-wait"><b>אין קליטה.</b> זה המסלול שנשמר בטלפון ב-${fmtTime(new Date(copy.savedAt() || Date.now()).toISOString())}.
+      אפשר להמשיך לסמן, והסימונים יישלחו כשהקליטה תחזור. <button type="button" data-sync="reconnect">ניסיון נוסף</button></div>`;
+  }
   if (st.waiting) {
     const note = st.status === "auth" ? `צריך <a href="login.html?next=${encodeURIComponent(location.pathname + location.search)}">להיכנס מחדש</a> כדי לשלוח`
       : st.status === "sending" ? "שולח…"
@@ -360,6 +464,7 @@ $("syncBar").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-sync]");
   if (!b) return;
   if (b.dataset.sync === "now") S.q.flush();
+  else if (b.dataset.sync === "reconnect") reconnect();
   else S.q.dismiss(b.dataset.id);
 });
 
@@ -402,4 +507,4 @@ $("tabList").onclick = () => { $("tabList").classList.add("on"); $("tabMap").cla
 $("tabMap").onclick = () => { $("tabMap").classList.add("on"); $("tabList").classList.remove("on");
   $("mapPane").classList.remove("hidden"); $("listPane").classList.add("hidden"); renderMap(); };
 
-init().catch((e) => toast(e.message, true));
+init().catch(showLoadError);

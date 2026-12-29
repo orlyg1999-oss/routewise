@@ -1,6 +1,10 @@
 // Shared helpers for both screens.
 async function api(path, opts = {}) {
   const init = { ...opts };
+  // timeoutMs: give up on a request that gets no answer (weak reception), like having no connection
+  const ctl = opts.timeoutMs ? new AbortController() : null;
+  const timer = ctl && setTimeout(() => ctl.abort(), opts.timeoutMs);
+  if (ctl) init.signal = ctl.signal;
   if (opts.json !== undefined) {
     init.method = init.method || "POST";
     init.headers = { "Content-Type": "application/json" };
@@ -11,18 +15,33 @@ async function api(path, opts = {}) {
     res = await fetch(path, init);
   } catch {
     // the browser could not reach the server at all (it is down, or there is no connection)
-    throw new Error("אין חיבור לשרת. כדאי לבדוק שהשרת פועל ושיש אינטרנט, ולנסות שוב");
+    clearTimeout(timer);
+    throw noConnection();
   }
   const body = await res.json().catch(() => ({}));
+  clearTimeout(timer);
+  if (ctl && ctl.signal.aborted) throw noConnection();
   if (res.status === 401 && !opts.noRedirect) {
     goToLogin();
     throw new Error("יש להתחבר למערכת");
   }
-  if (!res.ok) throw new Error(body.detail ? (typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail)) : res.statusText);
+  if (!res.ok) {
+    const msg = body.detail ? (typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail)) : res.statusText;
+    throw Object.assign(new Error(msg), { status: res.status });
+  }
   return body;
 }
 
+const noConnection = () => Object.assign(
+  new Error("אין חיבור לשרת. כדאי לבדוק שהשרת פועל ושיש אינטרנט, ולנסות שוב"), { network: true });
+
+// The surveyor's route saved for working without reception (route-cache.js) goes away with the login.
+function forgetSavedRoute() {
+  try { localStorage.removeItem("rw-route-copy"); } catch {}
+}
+
 function goToLogin() {
+  forgetSavedRoute();
   location.href = "login.html?next=" + encodeURIComponent(location.pathname + location.search);
 }
 
@@ -42,6 +61,7 @@ async function requireUser(role) {
 }
 
 async function logout() {
+  forgetSavedRoute();
   try { await api("/api/auth/logout", { method: "POST", noRedirect: true }); } catch {}
   location.href = "login.html";
 }
