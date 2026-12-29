@@ -590,7 +590,7 @@ $("surveyorsBody").onclick = async (e) => {
       toast("השם עודכן");
     } else if (ac) {
       const active = !s.active;
-      if (!active && !confirm(`להשבית את "${s.name}"?\nההיסטוריה שלו נשמרת, אבל אי אפשר יהיה לשבץ אותו לסבבים חדשים.`)) return;
+      if (!active && !confirm(`להשבית את "${s.name}"?\nההיסטוריה שלו נשמרת, אבל הוא ינותק מיד, לא יוכל להיכנס למערכת, ואי אפשר יהיה לשבץ אותו לסבבים חדשים.`)) return;
       await api(`/api/surveyors/${s.id}`, { method: "PATCH", json: { active } });
       toast(active ? "הסוקר הופעל" : "הסוקר הושבת");
     } else {
@@ -613,7 +613,7 @@ async function loadUsers() {
   $("usersBody").innerHTML = users.map((u) => `<tr>
     <td>${esc(u.full_name)}</td><td>${esc(u.username)}</td>
     <td>${USER_ROLE[u.role] || esc(u.role)}${u.surveyor_name ? ` · ${esc(u.surveyor_name)}` : ""}</td>
-    <td>${!u.active ? "חסום" : u.locked ? `<span title="יותר מדי ניסיונות כניסה כושלים. איפוס סיסמה משחרר את הנעילה">נעול זמנית</span>` : "פעיל"}</td>
+    <td>${!u.active ? "חסום" : u.surveyor_inactive ? "הסוקר מושבת" : u.locked ? `<span title="יותר מדי ניסיונות כניסה כושלים. איפוס סיסמה משחרר את הנעילה">נעול זמנית</span>` : "פעיל"}</td>
     <td class="row">
       <button type="button" data-pw="${u.id}">איפוס סיסמה</button>
       ${u.id === state.me.id ? "" : `<button type="button" data-toggle="${u.id}" data-active="${u.active ? 1 : 0}">${u.active ? "חסימה" : "הפעלה"}</button>`}

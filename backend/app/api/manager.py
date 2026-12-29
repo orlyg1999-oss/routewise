@@ -8,7 +8,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from .. import geocode as geo
-from ..auth import require_manager
+from ..auth import end_surveyor_sessions, require_manager
 from ..clock import israel_text, now, utc_now
 from ..db import get_conn, jdumps, jloads
 from ..ingest import MAX_UPLOAD_MB, check_limits, read_table, upload_limits, validate
@@ -98,6 +98,8 @@ def update_surveyor(sid: int, body: SurveyorPatch):
             conn.execute("UPDATE surveyors SET name = ? WHERE id = ?", (_surveyor_name(conn, body.name, sid), sid))
         if body.active is not None:
             conn.execute("UPDATE surveyors SET active = ? WHERE id = ?", (1 if body.active else 0, sid))
+            if not body.active:
+                end_surveyor_sessions(conn, sid)  # out at once; the login works again after reactivation
         return _surveyor(conn, sid)
 
 

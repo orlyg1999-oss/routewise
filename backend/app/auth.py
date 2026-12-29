@@ -70,6 +70,14 @@ def authenticate(conn, username: str, password: str):
     return u
 
 
+def surveyor_deactivated(conn, user) -> bool:
+    """Is this the login of a field surveyor the manager has deactivated? They may not enter the system."""
+    if user["surveyor_id"] is None:
+        return False
+    s = conn.execute("SELECT active FROM surveyors WHERE id = ?", (user["surveyor_id"],)).fetchone()
+    return not s or not s["active"]
+
+
 def _parse_utc(s: str) -> datetime:
     return datetime.strptime(s, _UTC_FMT).replace(tzinfo=timezone.utc)
 
@@ -130,13 +138,20 @@ def end_user_sessions(conn, user_id: int) -> None:
     conn.execute("DELETE FROM auth_tokens WHERE user_id = ?", (user_id,))
 
 
+def end_surveyor_sessions(conn, surveyor_id: int) -> None:
+    conn.execute("DELETE FROM auth_tokens WHERE user_id IN (SELECT id FROM users WHERE surveyor_id = ?)",
+                 (surveyor_id,))
+
+
 def current_user(request: Request) -> dict:
     token = request.cookies.get(COOKIE)
     if token:
         with get_conn() as conn:
             u = conn.execute(
                 """SELECT u.* FROM auth_tokens t JOIN users u ON u.id = t.user_id
-                   WHERE t.token_hash = ? AND t.expires_at > ? AND u.active = 1""",
+                   LEFT JOIN surveyors s ON s.id = u.surveyor_id
+                   WHERE t.token_hash = ? AND t.expires_at > ? AND u.active = 1
+                     AND (u.surveyor_id IS NULL OR s.active = 1)""",
                 (_token_hash(token), _utc())).fetchone()
         if u:
             return dict(u)
