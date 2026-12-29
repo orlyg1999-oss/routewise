@@ -76,6 +76,15 @@
   .sync-rej { background: var(--bad-bg); color: var(--bad); border: 1px solid var(--bad); }
   .queued-tag { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 1px 6px; font-weight: 600; }
   .stop.queued { border-style: dashed; }
+  /* after "done": was a gap found? one tap, big buttons */
+  .gap-ask { background: var(--card); border: 2px solid var(--brand); border-radius: 14px; padding: 12px; margin-bottom: 12px; }
+  .gap-ask .label { font-size: 16px; }
+  .gap-btns { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; margin-top: 10px; }
+  .gap-btns button { min-height: 56px; font-size: 18px; font-weight: 700; border-radius: 12px; }
+  .btn-gap-yes { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .gap-mini { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 14px; white-space: nowrap; }
+  html.large-text .gap-ask .label { font-size: 20px; }
+  html.large-text .gap-btns button { font-size: 21px; min-height: 64px; }
   html.large-text #syncBar > div { font-size: 19px; }
   html.large-text #syncBar button { min-height: 48px; }
 </style>

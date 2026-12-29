@@ -168,15 +168,33 @@ function navLinks(s) {
   };
 }
 
+// The last property marked done that has no answer yet to "was a gap found?" (PDR, team decision 1).
+function lastUnanswered() {
+  return S.route.stops.filter((s) => s.status === "done" && s.gap == null)
+    .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))[0];
+}
+
+function gapQuestion() {
+  const s = lastUnanswered();
+  if (!s) return "";
+  return `<div class="gap-ask" role="group" aria-label="נמצא פער בנכס">
+      <div class="label">בנכס ${esc(s.address)}: <b>נמצא פער?</b></div>
+      <div class="gap-btns">
+        <button class="btn-gap-yes" data-act="gap_yes" data-pid="${s.property_id}">כן, נמצא פער</button>
+        <button data-act="gap_no" data-pid="${s.property_id}">לא</button>
+      </div>
+    </div>`;
+}
+
 function renderNext() {
   const next = pending()[0];
   if (!next) {
-    $("nextCard").innerHTML = `<div class="finished">סיימת את כל הנכסים במסלול ✓</div>`;
+    $("nextCard").innerHTML = gapQuestion() + `<div class="finished">סיימת את כל הנכסים במסלול ✓</div>`;
     return;
   }
   const n = navLinks(next);
   const use = next.info && next.info["שימוש רשום"] ? ` · רשום כ${esc(next.info["שימוש רשום"])}` : "";
-  $("nextCard").innerHTML = `
+  $("nextCard").innerHTML = gapQuestion() + `
     <div class="next">
       <div class="label">הנכס הבא${next.skips ? " · חזרה לנכס שדילגת עליו" : ""}</div>
       <div class="addr">${esc(next.address)}</div>
@@ -200,13 +218,16 @@ function renderList() {
   $("listPane").innerHTML = ordered.map((s) => {
     const isPending = s.status === "pending";
     const label = isPending ? ++i : s.status === "done" ? "✓" : "✕";
-    const sub = s.status === "done" ? `בוצע ${fmtTime(s.updated_at)}`
+    const gap = s.gap === true ? " · נמצא פער" : s.gap === false ? " · לא נמצא פער" : "";
+    const sub = s.status === "done" ? `בוצע ${fmtTime(s.updated_at)}${gap}`
       : s.status === "not_done" ? `לא בוצע · ${REASON_LABEL[s.reason] || ""}`
       : `ערך צפוי ${money(s.score)}${s.skips ? " · דילגת" : ""}`;
     const waiting = s.queued ? ` <span class="queued-tag">ממתין לשליחה</span>` : "";
     return `<div class="stop ${s.status} ${s.property_id === nextId ? "is-next" : ""} ${s.queued ? "queued" : ""}">
       <div class="n">${label}</div>
       <div class="a"><b>${esc(s.address)}</b><small>${sub}${waiting}</small></div>
+      ${s.status === "done" && s.gap == null ? `<span class="gap-mini">פער?
+        <button data-act="gap_yes" data-pid="${s.property_id}">כן</button><button data-act="gap_no" data-pid="${s.property_id}">לא</button></span>` : ""}
       ${!isPending ? `<button data-act="undo" data-pid="${s.property_id}">ביטול</button>` : ""}
     </div>`;
   }).join("");
@@ -286,7 +307,8 @@ function onMarkResult(item, res) {
     S.shownOwn = true;
     if (res.mark_result === "duplicate") toast("הסימון כבר נקלט");
     else if (res.mark_result === "stale") toast("קיים סימון חדש יותר לנכס הזה, לכן הסימון הישן לא נשמר");
-    else if (mine) toast({ done: "סומן כבוצע", not_done: "סומן כלא בוצע", skip: "הנכס הועבר לסוף הרשימה", undo: "הסימון בוטל" }[mine]);
+    else if (mine) toast({ done: "סומן כבוצע", not_done: "סומן כלא בוצע", skip: "הנכס הועבר לסוף הרשימה", undo: "הסימון בוטל",
+      gap_yes: "נרשם: נמצא פער", gap_no: "נרשם: לא נמצא פער" }[mine]);
     else S.shownOwn = false;
   } else {
     delete S.pressed[item.id];
@@ -314,7 +336,8 @@ function refreshView() {
   if (keep) $("nextCard").querySelector(`button[data-act=${keep}]:not([disabled])`)?.focus({ preventScroll: true });
 }
 
-const ACTION_LABEL = { done: "בוצע", not_done: "לא בוצע", skip: "דילוג", undo: "ביטול סימון" };
+const ACTION_LABEL = { done: "בוצע", not_done: "לא בוצע", skip: "דילוג", undo: "ביטול סימון",
+  gap_yes: "נמצא פער", gap_no: "לא נמצא פער" };
 
 function renderSync() {
   const st = S.q.state(), rejected = S.q.rejected();
@@ -369,6 +392,8 @@ document.addEventListener("click", (e) => {
     case "reason": return act("not_done", pid, b.dataset.reason);
     case "skip": return act("skip", pid);
     case "undo": return act("undo", pid);
+    case "gap_yes": return act("gap_yes", pid);
+    case "gap_no": return act("gap_no", pid);
   }
 });
 

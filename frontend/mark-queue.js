@@ -7,7 +7,10 @@
 // another user. No dependency on the page, so the same file also loads in Node for the tests.
 (function (root) {
   const KEY_PREFIX = "rw-marks-queue:";
-  const ACTIONS = ["done", "not_done", "skip", "undo"];
+  // gap_yes / gap_no: the answer to "was a gap found?" after "done" (PDR, team decision 1). It goes through the
+  // same queue, so an answer given without reception is kept and sent after its "done", in order.
+  const ACTIONS = ["done", "not_done", "skip", "undo", "gap_yes", "gap_no"];
+  const isGap = (action) => action === "gap_yes" || action === "gap_no";
   const FIELDS = ["id", "userId", "routeId", "propertyId", "action", "reason", "ts", "state", "error"];
   const RETRY_FIRST_MS = 2000, RETRY_MAX_MS = 60000;
   const SEND_TIMEOUT_MS = 20000;   // one request, including reading its answer
@@ -165,9 +168,12 @@
       const work = (async () => {
         let res;
         try {
-          res = await fetchFn(`/api/routes/${item.routeId}/stops/${item.propertyId}`, {
+          const gap = isGap(item.action);
+          res = await fetchFn(`/api/routes/${item.routeId}/stops/${item.propertyId}${gap ? "/gap" : ""}`, {
             method: "POST", headers: { "Content-Type": "application/json" }, signal: ctl ? ctl.signal : undefined,
-            body: JSON.stringify({ action: item.action, reason: item.reason, client_mark_id: item.id, client_ts: item.ts }),
+            // an answer is a value, so sending it again sets the same value: it needs no mark id
+            body: JSON.stringify(gap ? { found: item.action === "gap_yes", client_ts: item.ts }
+              : { action: item.action, reason: item.reason, client_mark_id: item.id, client_ts: item.ts }),
           });
         } catch (e) {
           throw net("no connection");
@@ -195,10 +201,14 @@
       if (i.routeId !== r.id || i.state !== "waiting") return;
       const s = r.stops.find((x) => x.property_id === i.propertyId);
       if (!s) return;
+      if (isGap(i.action)) {                      // an answer applies to a stop that is done (on screen)
+        if (s.status === "done") { s.gap = i.action === "gap_yes"; s.queued = true; }
+        return;
+      }
       s.queued = true;
-      if (i.action === "done") { s.status = "done"; s.reason = null; s.updated_at = i.ts; }
-      else if (i.action === "not_done") { s.status = "not_done"; s.reason = i.reason; s.updated_at = i.ts; }
-      else if (i.action === "undo") { s.status = "pending"; s.reason = null; s.updated_at = i.ts; }
+      if (i.action === "done") { s.status = "done"; s.reason = null; s.updated_at = i.ts; s.gap = null; }
+      else if (i.action === "not_done") { s.status = "not_done"; s.reason = i.reason; s.updated_at = i.ts; s.gap = null; }
+      else if (i.action === "undo") { s.status = "pending"; s.reason = null; s.updated_at = i.ts; s.gap = null; }
       else if (i.action === "skip" && s.status === "pending") {
         s.seq = Math.max(...r.stops.map((x) => x.seq)) + 1; s.skips = (s.skips || 0) + 1; s.updated_at = i.ts;
       }
