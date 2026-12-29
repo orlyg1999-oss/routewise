@@ -18,6 +18,7 @@ async function init() {
   await loadRounds();
   const last = new URLSearchParams(location.search).get("round");
   if (last) await selectRound(+last);
+  else renderSteps();
 }
 
 async function loadRounds(selected) {
@@ -38,6 +39,7 @@ async function selectRound(id) {
     $("roundArea").classList.add("hidden");
     $("secUpload").classList.remove("hidden");
     history.replaceState(null, "", "manager.html");
+    renderSteps();
     return;
   }
   state.round = await api(`/api/rounds/${id}`);
@@ -58,7 +60,39 @@ async function selectRound(id) {
     $("secReport").classList.add("hidden");
     stopLive();
   }
+  renderSteps();
 }
+
+// ---------- the steps bar: where the round stands ----------
+// done: finished (and locked after approval); open: the manager can work on it now; off: not available yet.
+function renderSteps() {
+  const r = state.round, approved = r && r.status === "approved";
+  const states = {
+    upload: r ? "done" : "open",
+    validation: r ? "done" : "off",
+    criteria: !r ? "off" : approved ? "done" : "open",
+    ranking: !r ? "off" : approved ? "done" : "open",
+    assign: !r ? "off" : approved ? "done" : "open",
+    live: approved ? "open" : "off",
+    report: approved ? "open" : "off",
+    team: "open",
+  };
+  const said = { done: "הושלם", open: "פתוח", off: "עדיין לא זמין" };
+  document.querySelectorAll("#stepNav a[data-step]").forEach((a) => {
+    const s = states[a.dataset.step];
+    a.className = (a.dataset.step === "team" ? "team-link " : "") + s;
+    // the upload form is hidden while a round is open: its step selects "a new round" instead of scrolling
+    const unusable = s === "off" || (a.dataset.step === "upload" && !!r);
+    a.setAttribute("aria-disabled", String(unusable));
+    a.tabIndex = unusable ? -1 : 0;
+    a.title = said[s];
+  });
+}
+
+$("stepNav").addEventListener("click", (e) => {
+  const a = e.target.closest("a[data-step]");
+  if (a && a.getAttribute("aria-disabled") === "true") e.preventDefault();
+});
 
 // ---------- round management: duplicate, archive, delete ----------
 function renderManage() {
@@ -66,6 +100,18 @@ function renderManage() {
   const status = r.archived_at ? `בארכיון מאז ${fmtTime(r.archived_at)}. הסבב נעול לשינויים, והסוקרים לא רואים אותו.`
     : r.status === "approved" ? "הסבב אושר ונשלח לסוקרים." : "הסבב עדיין לא אושר.";
   $("manageStatus").textContent = status;
+  $("roundTitle").textContent = r.name;   // text, never HTML: the name comes from the manager's input
+  const [chip, cls] = r.archived_at ? ["בארכיון", "muted"] : r.status === "approved" ? ["אושר ונשלח", "ok"] : ["טיוטה", "warn"];
+  $("roundChip").textContent = chip;
+  $("roundChip").className = "chip " + cls;
+  const hoods = r.neighborhoods || [];
+  const props = hoods.reduce((s, h) => s + h.n, 0), value = hoods.reduce((s, h) => s + (h.total || 0), 0);
+  const assigned = hoods.filter((h) => h.surveyor_id).length;
+  $("roundFacts").innerHTML = `
+    <div class="stat"><b>${nf.format(props)}</b><span>נכסים</span></div>
+    <div class="stat"><b>${hoods.length}</b><span>שכונות</span></div>
+    <div class="stat"><b>${assigned}/${hoods.length}</b><span>שכונות משובצות</span></div>
+    <div class="stat"><b>${money(value)}</b><span>הכנסה צפויה בסבב</span></div>`;
   $("archiveBtn").textContent = r.archived_at ? "החזרה מהארכיון" : "העברה לארכיון";
   // an approved round holds field work: it is archived first, and only then can it be deleted
   const blocked = r.status === "approved" && !r.archived_at;
@@ -478,7 +524,7 @@ async function loadReport() {
   const m = rep.metrics, ro = !!state.round.archived_at;  // an archived round is read-only
   const pctOr = (v) => (v == null ? "—" : pct(v));
   $("metricsSummary").innerHTML = `
-    <div class="stat"><b style="color:var(--ok)">${money(m.debt_total)}</b><span>חובות חדשים שזוהו</span></div>
+    <div class="stat kpi"><b>${money(m.debt_total)}</b><span>חובות חדשים שזוהו</span></div>
     <div class="stat"><b>${m.debt_per_surveyor_day == null ? "—" : money(m.debt_per_surveyor_day)}</b><span>חוב ליום עבודה של סוקר</span></div>
     <div class="stat"><b>${m.visits_per_surveyor_day ?? "—"}</b><span>ביקורים לסוקר ביום</span></div>
     <div class="stat"><b>${pctOr(m.adoption)}</b><span>שיעור אימוץ${m.adoption_routes ? ` (${m.adoption_routes} מסלולים)` : ""}</span></div>
@@ -495,7 +541,7 @@ async function loadReport() {
     return `<td>${sel}</td><td>${debt}</td>`;
   };
   $("reportBody").innerHTML = rep.routes.map((r) => `
-    <div style="border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:12px">
+    <div class="report-route">
       <div class="row" style="justify-content:space-between">
         <div><b>${esc(r.neighborhood)}</b> · ${esc(r.surveyor)}
           ${r.opened ? `<span class="hint">· המסלול נפתח ${fmtTime(r.built_at)}</span>` : '<span class="chip muted">הסוקר עדיין לא פתח את המסלול</span>'}</div>
