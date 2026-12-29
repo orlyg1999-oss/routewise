@@ -298,7 +298,7 @@ function renderRankMap() {
   const pts = [];
   visibleRanking().forEach((p) => {
     const r = 4 + 10 * Math.sqrt((p.score || 0) / maxScore);
-    L.circleMarker([p.lat, p.lon], { radius: r, color: "#1f5fbf", weight: 1, fillOpacity: 0.45 })
+    L.circleMarker([p.lat, p.lon], { radius: r, color: "#0b5c73", weight: 1, fillOpacity: 0.45 })
       .bindTooltip(`#${p.rank} ${esc(p.address)}<br>${money(p.score)}`, { direction: "top" })
       .on("click", () => { state.openRow = p.id; renderRanking(); })
       .addTo(state.markers);
@@ -365,7 +365,7 @@ const LIVE_MS = 15000;
 const LIVE_STATUS = {
   active: ["בעבודה", "ok"], idle: ["אין עדכון", "warn"], finished: ["סיים", "ok"], not_opened: ["טרם נפתח", "muted"],
 };
-const STOP_COLOR = { pending: "#1f5fbf", done: "#1a7f4b", not_done: "#98a2b3" };
+const STOP_COLOR = { pending: "#0b5c73", done: "#17734a", not_done: "#5f6f7a" };
 const live = { timer: null, paused: false, map: null, layer: null, fitted: false, round: null, last: null };
 
 function startLive() {

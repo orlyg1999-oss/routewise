@@ -9,14 +9,34 @@
 <link rel="stylesheet" href="style.css">
 <script src="common.js"></script>
 <style>
-  .login { max-width: 380px; margin: 40px auto; padding: 0 16px; }
-  .login form { display: grid; gap: 12px; }
-  .login button { min-height: 44px; }
+  .login-top { background: var(--brand); color: var(--brand-ink); padding: 44px 20px 92px; text-align: center; }
+  .login-top h1 { font-size: 40px; line-height: 1.1; font-weight: 800; letter-spacing: -.02em; margin: 12px 0 6px; }
+  .login-top p { margin: 0; font-size: 16px; }
+  .login-top svg { display: block; width: 132px; height: auto; margin: 0 auto; }
+  .login { max-width: 420px; margin: -56px auto 32px; padding: 0 16px; }
+  .login section.card { padding: 26px 24px 24px; border-radius: 18px; box-shadow: 0 10px 30px rgba(8, 68, 86, .16); }
+  .login section.card h2 { font-size: 21px; margin-bottom: 16px; }
+  .login section.card .hint { margin-top: -8px; }
+  .login form { display: grid; gap: 16px; }
+  .login label.field { font-size: 15px; color: var(--ink); }
+  .login input { min-height: 50px; font-size: 17px; width: 100%; }
+  .login button { min-height: 52px; font-size: 18px; margin-top: 4px; }
+  html.large-text .login label.field { font-size: 18px; }
+  html.large-text .login input, html.large-text .login button { font-size: 20px; }
 </style>
 </head>
 <body>
 <a class="skip-link" href="#main">דלג לתוכן הראשי</a>
-<header class="top"><h1>Route<span>Wise</span></h1><div class="sub">מסלולי ביקור מתועדפים לסוקרי אגף הגבייה</div></header>
+<header class="login-top">
+  <svg viewBox="0 0 132 48" fill="none" aria-hidden="true">
+    <path d="M120 38 L92 14 L62 34 L38 12 L12 30" stroke="#fff" stroke-width="3" stroke-dasharray="1 7" stroke-linecap="round"/>
+    <circle cx="120" cy="38" r="8" fill="#ffb27a"/>
+    <circle cx="92" cy="14" r="6.5" fill="#fff"/><circle cx="62" cy="34" r="5.5" fill="#fff"/>
+    <circle cx="38" cy="12" r="4.5" fill="#fff"/><circle cx="12" cy="30" r="3.5" fill="#fff"/>
+  </svg>
+  <h1>RouteWise</h1>
+  <p>מסלולי ביקור מתועדפים לסוקרי אגף הגבייה</p>
+</header>
 <main id="main" class="login" tabindex="-1">
   <section class="card hidden" id="loginCard">
     <h2>כניסה למערכת</h2>

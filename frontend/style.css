@@ -1,21 +1,25 @@
 :root {
-  --bg: #f5f6f8;
+  /* Text colors, and white on every filled color, are at least 4.5:1 (WCAG AA); tests/test_design.py checks it. */
+  --bg: #f4f2ec;            /* Jerusalem stone */
   --card: #ffffff;
-  --ink: #1d2330;
-  --muted: #667085;
-  --line: #e3e6eb;
-  --brand: #1f5fbf;
+  --soft: #faf8f3;          /* table heads, quiet areas */
+  --ink: #152733;
+  --muted: #56646e;
+  --line: #dfdbd0;          /* separators */
+  --control: #858c8d;       /* borders of buttons and inputs, 3:1 */
+  --brand: #0b5c73;
+  --brand-dark: #084456;
   --brand-ink: #ffffff;
-  --ok: #1a7f4b;
+  --ok: #17734a;
   --ok-bg: #e6f4ec;
-  --warn: #9a6100;
+  --warn: #865300;
   --warn-bg: #fff4dc;
   --bad: #b42318;
   --bad-bg: #fdecea;
-  --info-bg: #eaf1fb;
-  --next: #e0731a;
-  --pending: #98a2b3;
-  --radius: 10px;
+  --info-bg: #e4f0f3;
+  --next: #b84a0b;
+  --pending: #5f6f7a;
+  --radius: 14px;
 }
 * { box-sizing: border-box; }
 body {
@@ -23,46 +27,50 @@ body {
   font-family: "Segoe UI", "Rubik", Arial, sans-serif; font-size: 15px; line-height: 1.45;
 }
 header.top {
-  background: var(--card); border-bottom: 1px solid var(--line);
+  background: var(--card); border-top: 4px solid var(--brand); border-bottom: 1px solid var(--line);
   padding: 12px 20px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
 }
-header.top h1 { font-size: 20px; margin: 0; }
+header.top h1 { font-size: 22px; font-weight: 800; letter-spacing: -.01em; margin: 0; }
 header.top h1 span { color: var(--brand); }
 header.top .sub { color: var(--muted); font-size: 14px; }
 main { max-width: 1180px; margin: 0 auto; padding: 16px; }
 section.card {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-  padding: 16px 18px; margin-bottom: 16px;
+  padding: 18px 20px; margin-bottom: 16px;
 }
-section.card h2 { font-size: 17px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+section.card h2 { font-size: 18px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
 section.card h2 .num {
   background: var(--brand); color: var(--brand-ink); width: 24px; height: 24px; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center; font-size: 13px;
 }
 .hint { color: var(--muted); font-size: 13.5px; margin: 0 0 12px; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-label.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+label.field { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
 input, select, button { font: inherit; }
-input[type=text], input[type=search], input[type=number], select {
-  border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; background: #fff; color: var(--ink);
+input[type=text], input[type=password], input[type=search], input[type=number], select {
+  border: 1px solid var(--control); border-radius: 10px; padding: 7px 11px; min-height: 40px;
+  background: #fff; color: var(--ink); font-weight: 400;
 }
 input[type=number] { width: 80px; }
-button {
-  border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px;
-  padding: 8px 14px; cursor: pointer;
+button, a.button {
+  border: 1px solid var(--control); background: #fff; color: var(--ink); border-radius: 10px;
+  padding: 7px 15px; min-height: 40px; font-weight: 600; cursor: pointer;
+  transition: background-color .15s, border-color .15s;
 }
-button:hover { border-color: #c5cad3; }
+button:hover:not(:disabled), a.button:hover { background: var(--info-bg); border-color: var(--brand); }
+button:active:not(:disabled) { transform: translateY(1px); }
+td button { min-height: 34px; padding: 4px 11px; font-size: 13.5px; }
 button.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
-button.primary:hover { filter: brightness(1.08); }
+button.primary:hover:not(:disabled) { background: var(--brand-dark); border-color: var(--brand-dark); }
 button.danger { color: var(--bad); border-color: var(--bad); }
-button.danger:hover { background: var(--bad-bg); }
+button.danger:hover:not(:disabled) { border-color: var(--bad); background: var(--bad-bg); }
 button:disabled { opacity: .5; cursor: default; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: right; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { color: var(--muted); font-weight: 600; font-size: 13px; background: #fafbfc; position: sticky; top: 0; }
+th { color: var(--muted); font-weight: 600; font-size: 13px; background: var(--soft); position: sticky; top: 0; }
 td.num, th.num { text-align: left; direction: ltr; white-space: nowrap; }
 tr.clickable { cursor: pointer; }
-tr.clickable:hover td { background: #f7f9fc; }
+tr.clickable:hover td { background: var(--soft); }
 .scroll { max-height: 440px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 .chip {
   display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
@@ -71,11 +79,11 @@ tr.clickable:hover td { background: #f7f9fc; }
 .chip.ok { background: var(--ok-bg); color: var(--ok); }
 .chip.warn { background: var(--warn-bg); color: var(--warn); }
 .chip.bad { background: var(--bad-bg); color: var(--bad); }
-.chip.muted { background: #eef0f3; color: var(--muted); }
-.bar { height: 6px; background: #eef0f3; border-radius: 3px; overflow: hidden; min-width: 60px; }
+.chip.muted { background: var(--bg); color: var(--muted); }
+.bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; min-width: 60px; }
 .bar > i { display: block; height: 100%; background: var(--brand); }
-.breakdown { background: #fafbfc; padding: 10px 14px; font-size: 13.5px; }
-.breakdown table td, .breakdown table th { border-bottom-color: #edf0f3; padding: 4px 6px; background: transparent; }
+.breakdown { background: var(--soft); padding: 10px 14px; font-size: 13.5px; }
+.breakdown table td, .breakdown table th { border-bottom-color: var(--line); padding: 4px 6px; background: transparent; }
 .formula { direction: rtl; margin-top: 6px; color: var(--muted); }
 .formula b { color: var(--ink); }
 .grid2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
@@ -102,7 +110,7 @@ tr.clickable:hover td { background: #f7f9fc; }
 .dot.done { background: var(--ok); }
 .dot.not_done { background: var(--pending); }
 .toast {
-  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #1d2330; color: #fff;
+  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff;
   padding: 10px 16px; border-radius: 8px; z-index: 9999; font-size: 14px; display: none; max-width: 92vw;
 }
 .toast.error { background: var(--bad); }
@@ -119,7 +127,7 @@ tr.clickable:hover td { background: #f7f9fc; }
 .num-marker.done { background: var(--ok); }
 .num-marker.not_done { background: var(--pending); }
 .num-marker.next { background: var(--next); width: 34px !important; height: 34px !important; font-size: 15px; }
-.start-marker { background: #1d2330; color: #fff; border-radius: 6px; padding: 2px 6px; font-size: 12px; white-space: nowrap; }
+.start-marker { background: var(--ink); color: #fff; border-radius: 6px; padding: 2px 6px; font-size: 12px; white-space: nowrap; }
 a { color: var(--brand); }
 
 /* Display preferences (header toggles, saved per device in common.js). */
@@ -133,8 +141,11 @@ html.high-contrast {
   --bg: #ffffff;
   --ink: #000000;
   --muted: #1d2330;
+  --soft: #ffffff;
   --line: #1d2330;
-  --brand: #0b3d91;
+  --control: #000000;
+  --brand: #0a4254;
+  --brand-dark: #000000;
   --ok: #0b5130;
   --ok-bg: #ffffff;
   --warn: #5c3a00;
@@ -175,7 +186,7 @@ html.large-text .stat span { font-size: 15px; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, tr:focus-visible {
   outline: 3px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 5px #fff;
 }
-tr.clickable:focus-visible td { background: #eaf1fb; }
+tr.clickable:focus-visible td { background: var(--info-bg); }
 /* Target of the skip link: focusable from script, but no ring when jumped to. */
 main:focus { outline: none; }
 
@@ -187,11 +198,7 @@ main:focus { outline: none; }
 .skip-link:focus { top: 12px; }
 
 /* A link that looks like a button (instead of nesting <button> inside <a>). */
-a.button {
-  display: inline-block; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px;
-  padding: 8px 14px; text-decoration: none;
-}
-a.button:hover { border-color: #c5cad3; }
+a.button { display: inline-flex; align-items: center; text-decoration: none; }
 
 /* Printable route (surveyor screen, "הדפסת המסלול"): an A4 right-to-left sheet. The sheet is built by
    print-route.js; only while body.print-route is set does printing hide the app and show the sheet. */
