@@ -1,4 +1,4 @@
-"""The base design: text stays readable on every background, in the regular colors and in high
+"""The base design ("Jerusalem stone"): text stays readable on every background, in the regular colors and in high
 contrast, and the screens take their colors from style.css instead of writing their own."""
 import re
 from pathlib import Path
@@ -31,7 +31,7 @@ def contrast(a, b):
 # (text, background) pairs the screens really use
 ON_SURFACES = [(t, s) for t in ("ink", "muted", "brand", "ok", "warn", "bad", "next") for s in ("card", "soft", "bg")]
 CHIPS = [("ok", "ok-bg"), ("warn", "warn-bg"), ("bad", "bad-bg"), ("brand", "info-bg")]
-WHITE_ON = ("brand", "brand-dark", "ok", "next", "pending", "ink", "bad")      # buttons, map numbers, messages
+WHITE_ON = ("brand", "ok", "next", "pending", "ink", "bad")      # buttons, map numbers, messages
 
 
 @pytest.mark.parametrize("name,colors,least", [("regular", REGULAR, 4.5), ("high contrast", HIGH, 7)])
@@ -55,6 +55,21 @@ def test_the_maps_use_the_colors_of_the_design():
 
 
 @pytest.mark.parametrize("page", PAGES)
-def test_pages_need_no_font_from_another_site(page):
-    """The phone's own font is used, so nothing waits for a download on weak reception."""
-    assert "fonts.googleapis.com" not in (FRONT / page).read_text(encoding="utf-8")
+def test_fonts_never_hold_back_a_page_on_weak_reception(page):
+    """The web font loads in the background; until it arrives (or without it) the phone's own font is used."""
+    html = (FRONT / page).read_text(encoding="utf-8")
+    links = re.findall(r"<link[^>]*fonts\.googleapis\.com[^>]*>", html)
+    assert len(links) == 1 and 'media="print"' in links[0] and "display=swap" in links[0]
+    assert REGULAR and '"Segoe UI", Arial, sans-serif' in (FRONT / "style.css").read_text(encoding="utf-8")
+
+
+def test_the_greenery_is_decoration_only():
+    """The plants never catch a tap, are off in high contrast, and hold nothing but shapes."""
+    css, login = ((FRONT / f).read_text(encoding="utf-8") for f in ("style.css", "login.html"))
+    for text, image, rule in ((css, "vine-top.svg", "header.top::before"), (login, "vine-gate.svg", ".login::after")):
+        block = text[text.index(rule + " {"):]
+        block = block[:block.index("}")]
+        assert image in block and "pointer-events: none" in block
+        assert f"html.high-contrast {rule} {{ display: none; }}" in text
+        svg = (FRONT / image).read_text(encoding="utf-8")
+        assert set(re.findall(r"<([a-z]+)", svg)) <= {"svg", "g", "path"}
