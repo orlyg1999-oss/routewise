@@ -6,12 +6,14 @@ const LEAFLET = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/";
 const PAGE = "surveyor.html";
 // Everything surveyor.html loads, except the web font: without it the phone's own font is used (tests/test_offline_screen.py checks that nothing is missing).
 const SHELL = [PAGE, "a11y.css", "a11y.js", "style.css", "common.js", "print-route.js", "mark-queue.js",
-  "route-cache.js", "surveyor.js", "vine-top.svg"];
+  "route-cache.js", "surveyor.js"];
+const DECORATION = ["vine-top.svg"];   // nice to have: may be missing without stopping the installation
 const LIBS = [LEAFLET + "leaflet.min.css", LEAFLET + "leaflet.min.js"];
 const WAIT_MS = 4000;   // on weak reception: after this, use the saved copy and let the download go on
 
 const here = (name) => new URL(name, self.location.href).href;
 const SHELL_URLS = SHELL.map(here);
+const DECORATION_URLS = DECORATION.map(here);
 // Without a connection these lead to the surveyor screen, the only one that works offline.
 const ENTRY_URLS = ["login.html", "index.html"].map(here);
 
@@ -23,8 +25,8 @@ self.addEventListener("install", (e) => {
       if (!usable(res)) throw new Error("not saved: " + url);
       await cache.put(url, res);
     }));
-    // The map library is a bonus: without it the list still works, so it must not stop the installation.
-    await Promise.all(LIBS.map((url) => fetch(url, { mode: "cors" })
+    // The map library and decoration are a bonus: without them the list still works, so they must not stop it.
+    await Promise.all([...LIBS, ...DECORATION_URLS].map((url) => fetch(url, { mode: "cors" })
       .then((res) => (usable(res) ? cache.put(url, res) : null)).catch(() => null)));
     await self.skipWaiting();
   })());
@@ -69,7 +71,7 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = req.url.split(/[?#]/)[0];   // surveyor.html?surveyor=2&route=5 is the same file
-  if (SHELL_URLS.includes(url)) event.respondWith(fileFirstFromNetwork(event, url));
+  if (SHELL_URLS.includes(url) || DECORATION_URLS.includes(url)) event.respondWith(fileFirstFromNetwork(event, url));
   else if (LIBS.includes(url)) event.respondWith(library(event, url));
   else if (req.mode === "navigate" && ENTRY_URLS.includes(url)) {
     event.respondWith(fetch(req).catch(() => Response.redirect(here(PAGE), 302)));

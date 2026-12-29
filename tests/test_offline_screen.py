@@ -95,7 +95,8 @@ def test_every_file_of_the_screen_is_saved():
     html, sw = read("surveyor.html"), read("sw.js")
     files = re.findall(r'<(?:script src|link rel="stylesheet" href)="([^"]+)"', html)
     assert len(files) > 6
-    files += re.findall(r'url\("([\w-]+\.svg)"\)', read("style.css"))
+    for image in re.findall(r'url\("([\w-]+\.svg)"\)', read("style.css")):
+        assert f'"{image}"' in sw, image
     shell = re.search(r"const SHELL = \[(.*?)\]", sw, re.S).group(1)
     leaflet = re.search(r'const LEAFLET = "([^"]+)"', sw).group(1)
     for f in files:
@@ -163,15 +164,15 @@ def test_login_page_leads_to_the_route_only_when_offline():
 
 
 @node
-def test_missing_map_library_does_not_stop_it_and_a_foreign_page_is_not_saved():
+def test_missing_map_library_or_decoration_does_not_stop_it_and_a_foreign_page_is_not_saved():
     r = run_js(SW_JS, """
-      net = async (u) => { if (u.includes('cdnjs')) throw new Error('blocked'); return res('ok'); };
+      net = async (u) => { if (u.includes('cdnjs')) throw new Error('blocked'); if (u.endsWith('.svg')) return res('', { status: 404 }); return res('ok'); };
       await install(); const files = store.size;
       net = async () => res('wifi login', { redirected: true }); await get('/static/surveyor.js');
       await Promise.all(waits); net = down;
       out([files, (await get('/static/surveyor.js')).body]);
     """, "sw.js")
-    assert r == [10, "ok"]
+    assert r == [9, "ok"]
 
 
 # ---- the screen ----
