@@ -25,14 +25,14 @@
   .progress .bar i i { background: var(--ok); }
 
   /* the next property: everything the surveyor needs now, reachable with one thumb */
-  .next { background: var(--card); border: 2px solid var(--next); border-radius: 10px; overflow: hidden; margin-bottom: 14px; }
+  .next { background: var(--card); border: 2px solid var(--next); border-radius: var(--radius); overflow: hidden; margin-bottom: 14px; }
   .next .label { background: var(--next); color: #fff; font-weight: 700; font-size: 15px; padding: 7px 16px; }
   .next .body { padding: 14px 16px 16px; }
   .next .addr { font-size: 26px; line-height: 1.2; font-weight: 700; margin: 0 0 4px; }
   .next .meta { color: var(--muted); font-size: 15px; }
   .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
   .btns button, .btns a.btn {
-    min-height: 56px; font-size: 18px; font-weight: 700; border-radius: 8px; display: flex; align-items: center;
+    min-height: 56px; font-size: 18px; font-weight: 700; border-radius: var(--radius); display: flex; align-items: center;
     justify-content: center; text-align: center; text-decoration: none; border: 1px solid var(--line-strong);
     background: var(--card); color: var(--ink);
   }
@@ -43,17 +43,17 @@
   .reasons { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
   .reasons p { margin: 0 0 8px; font-weight: 700; }
   .reasons div { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .reasons button { min-height: 56px; font-size: 18px; font-weight: 600; border-radius: 8px; border-color: var(--line-strong); }
-  .finished { text-align: center; background: var(--ok-bg); color: var(--ok); border: 2px solid var(--ok); border-radius: 10px;
+  .reasons button { min-height: 56px; font-size: 18px; font-weight: 600; border-radius: var(--radius); border-color: var(--line-strong); }
+  .finished { text-align: center; background: var(--ok-bg); color: var(--ok); border: 2px solid var(--ok); border-radius: var(--radius);
               padding: 26px 18px; font-size: 21px; font-weight: 700; margin-bottom: 14px; }
 
   /* less frequent actions stay smaller than the marks */
   .tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
-  .tools button { min-height: 48px; font-size: 15px; font-weight: 600; border-radius: 8px; border-color: var(--line-strong); padding: 6px 8px; }
+  .tools button { min-height: 48px; font-size: 15px; font-weight: 600; border-radius: var(--radius); border-color: var(--line-strong); padding: 6px 8px; }
 
   /* list / map: one control with two sides */
-  .tabs { display: flex; gap: 4px; margin: 0 0 14px; padding: 4px; background: var(--card); border: 1px solid var(--line-strong); border-radius: 8px; }
-  .tabs button { flex: 1; min-height: 44px; font-size: 16px; font-weight: 700; border: 0; border-radius: 5px; background: transparent; }
+  .tabs { display: flex; gap: 4px; margin: 0 0 14px; padding: 4px; background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--radius); }
+  .tabs button { flex: 1; min-height: 44px; font-size: 16px; font-weight: 700; border: 0; border-radius: calc(var(--radius) - 3px); background: transparent; }
   .tabs button.on { background: var(--ink); color: #fff; }
 
   /* the route itself: numbered stops along one line, in visit order */
@@ -75,9 +75,9 @@
   .stop.done { flex-wrap: wrap; }
   .stop .gap-mini { order: 1; flex-basis: 100%; padding-inline-start: 48px; }  /* its own row, so the address has room */
   .closed-title { font-size: 16px; margin: 0 0 4px; padding-top: 14px; border-top: 1px solid var(--line); }
-  #map { height: 62vh; border-radius: 8px; }
+  #map { height: 62vh; border-radius: var(--radius); }
 
-  .pick-list button { width: 100%; text-align: right; min-height: 72px; margin-bottom: 10px; padding: 12px 16px; border-radius: 8px; font-size: 16px; }
+  .pick-list button { width: 100%; text-align: right; min-height: 72px; margin-bottom: 10px; padding: 12px 16px; border-radius: var(--radius); font-size: 16px; }
   .pick-list b { font-size: 20px; }
 
   html.large-text body { font-size: 20px; }
@@ -102,7 +102,7 @@
   html.high-contrast .tools button, html.high-contrast .tabs { border-width: 2px; }
   /* marks waiting to be sent (no reception) and marks the server refused */
   #syncBar:empty { display: none; }
-  #syncBar > div { border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; font-size: 15px; }
+  #syncBar > div { border-radius: var(--radius); padding: 10px 12px; margin-bottom: 8px; font-size: 15px; }
   #syncBar button { min-height: 40px; margin-inline-start: 8px; }
   .sync-wait { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn); }
   .sync-warn { background: var(--warn-bg); color: var(--warn); }
@@ -110,10 +110,10 @@
   .queued-tag { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 1px 6px; font-weight: 600; }
   .stop.queued .n { outline: 2px dashed var(--warn); outline-offset: 2px; }
   /* after "done": was a gap found? one tap, big buttons */
-  .gap-ask { background: var(--card); border: 2px solid var(--brand); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  .gap-ask { background: var(--card); border: 2px solid var(--brand); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; }
   .gap-ask .label { font-size: 16px; }
   .gap-btns { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; margin-top: 10px; }
-  .gap-btns button { min-height: 56px; font-size: 18px; font-weight: 700; border-radius: 8px; }
+  .gap-btns button { min-height: 56px; font-size: 18px; font-weight: 700; border-radius: var(--radius); }
   .btn-gap-yes { background: var(--brand); border-color: var(--brand); color: #fff; }
   .gap-mini { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 14px; white-space: nowrap; }
   html.large-text .gap-ask .label { font-size: 20px; }
