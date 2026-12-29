@@ -380,3 +380,48 @@ def test_end_to_end_a_hostile_file_reaches_the_surveyor_as_text_and_the_visit_re
     assert ATTACKS[0] in out["address"] and out["prog"] == "1 בוצעו · 0 לא בוצעו · 2 נותרו"
     live = manager.get(f"/api/rounds/{round_id}/live").json()
     assert live["totals"]["done"] == 1 and live["totals"]["pending"] == 2
+
+
+# ---- opening the screen without reception ----
+
+def test_the_saved_route_opens_without_reception_and_marks_go_out_when_it_returns(screen):
+    r = screen.run("""
+      await ready();
+      if (!shared.reloaded) { shared.reloaded = true; server.down = true; location.reload(); await never; }
+      const offline = { next: nextAddress(), list: listed().length, bar: text("#syncBar") };
+      await press("#nextCard [data-act=done]"); await until(() => S.q.state().status === "offline");
+      offline.after = nextAddress();
+      server.down = false; server.calls.length = 0; await press("[data-sync=reconnect]");
+      await until(() => !S.offline && !S.q.waiting().length);
+      report({ offline, sent: marks().map((m) => m.body.action), next: nextAddress(), bar: text("#syncBar") });
+    """, route=route())
+    o = r["offline"]
+    assert o["next"] == "הדקל 1" and o["list"] == 3 and "אין קליטה" in o["bar"] and o["after"] == "הגפן 2"
+    assert r["sent"] == ["done"] and r["next"] == "הגפן 2" and not r["bar"]
+
+
+def test_a_route_that_was_never_opened_says_so_without_reception(screen):
+    r = screen.run("""
+      if (!shared.reloaded) { await ready(); shared.reloaded = true; server.down = true; location.search = "?surveyor=7&route=6"; await never; }
+      await until(() => q("#pickView [role=alert]")); report(text("#pickView [role=alert]"));
+    """, route=route())
+    assert "אין קליטה" in r and "עדיין לא שמור בטלפון" in r
+
+
+def test_logout_deletes_the_saved_route(screen):
+    r = screen.run("""
+      if (location.pathname.endsWith("login.html")) return report([shared.had, localStorage.getItem("rw-route-copy")]);
+      if (shared.had) await never;
+      await ready(); shared.had = !!localStorage.getItem("rw-route-copy"); server.loggedOut = true;
+      await press("#logoutBtn"); await never;
+    """, route=route())
+    assert r == [True, None]
+
+
+def test_the_browser_installs_the_service_worker_and_keeps_the_screens_files(screen):
+    r = screen.run("""
+      await ready(); await navigator.serviceWorker.ready;
+      const kept = async (f) => !!(await caches.match(new URL(f, location.href).href));
+      report([await kept("surveyor.html"), await kept("surveyor.js"), await kept("style.css"), await kept("manager.html")]);
+    """, route=route())
+    assert r == [True, True, True, False]
