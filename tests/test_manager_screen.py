@@ -482,3 +482,52 @@ def test_the_live_dashboard_shows_a_hostile_address_from_the_field_as_text(scree
     assert_safe(r)
     assert ATTACKS[0] in r["feed"] and ATTACKS[0] in r["route"] and len(r["pins"]) == 3
     assert any(ATTACKS[0] in p for p in r["pins"])
+
+
+# ---- the design: the steps bar and the round's header ----
+
+def test_the_steps_bar_follows_the_round_and_an_unavailable_step_does_nothing(screen, manager):
+    t = uid()
+    sid = new_surveyor(f"סוקר שלבים {t}")
+    r = run(screen, manager, f"""
+      await loaded();
+      const states = () => Object.fromEntries(all("#stepNav a[data-step]").map((a) => [a.dataset.step, a.className.replace("team-link ", "") + (a.getAttribute("aria-disabled") === "true" ? "/x" : "")]));
+      await until(() => q("#stepNav a[data-step=upload]").className === "open", "the steps bar");
+      const empty = states();
+      await upload("שלבים {t}", {json.dumps(make_csv(good_rows(t)))});
+      const draft = states();
+      const before = scrollY; q("#stepNav a[data-step=live]").click(); await sleep(100);
+      const offClick = {{ hash: location.hash, moved: scrollY !== before }};
+      all("#assignBody select")[0].value = "{sid}";
+      await press("#approveBtn"); await until(() => state.round.status === "approved" && visible("#secLive"), "the approval");
+      await until(() => q("#stepNav a[data-step=live]").className === "open", "the steps after approval");
+      const approved = states();
+      report({{ empty, draft, offClick, approved }});
+    """)
+    assert r["empty"] == {"upload": "open", "validation": "off/x", "criteria": "off/x", "ranking": "off/x", "assign": "off/x",
+                          "live": "off/x", "report": "off/x", "team": "open"}
+    assert r["draft"] == {"upload": "done/x", "validation": "done", "criteria": "open", "ranking": "open", "assign": "open",
+                          "live": "off/x", "report": "off/x", "team": "open"}
+    assert r["offClick"] == {"hash": "", "moved": False}
+    assert r["approved"] == {"upload": "done/x", "validation": "done", "criteria": "done", "ranking": "done", "assign": "done",
+                             "live": "open", "report": "open", "team": "open"}
+
+
+def test_the_rounds_header_shows_its_name_status_and_numbers(screen, manager):
+    t = uid()
+    sid = new_surveyor(f"סוקר כותרת {t}")
+    r = run(screen, manager, f"""
+      await upload("כותרת {t}", {json.dumps(make_csv(good_rows(t)))});
+      const draft = {{ title: text("#roundTitle"), chip: text("#roundChip"), cls: q("#roundChip").className, facts: all("#roundFacts .stat").map(text) }};
+      all("#assignBody select")[0].value = "{sid}";
+      await press("#approveBtn"); await until(() => state.round.status === "approved", "the approval");
+      await until(() => text("#roundChip") === "אושר ונשלח");
+      const approved = {{ chip: text("#roundChip"), cls: q("#roundChip").className, facts: all("#roundFacts .stat").map(text) }};
+      await press("#archiveBtn"); await until(() => text("#roundChip") === "בארכיון");
+      report({{ draft, approved, archived: q("#roundChip").className }});
+    """)
+    assert r["draft"]["title"] == f"כותרת {t}" and r["draft"]["chip"] == "טיוטה" and r["draft"]["cls"] == "chip warn"
+    assert r["draft"]["facts"][:3] == ["8 נכסים", "2 שכונות", "0/2 שכונות משובצות"]
+    assert r["draft"]["facts"][3].endswith("הכנסה צפויה בסבב")
+    assert r["approved"]["cls"] == "chip ok" and r["approved"]["facts"][2] == "1/2 שכונות משובצות"
+    assert r["archived"] == "chip muted"

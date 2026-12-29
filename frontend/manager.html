@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="style.css">
 <script src="common.js"></script>
 </head>
-<body>
+<body class="page-manager">
 <a class="skip-link" href="#main">דלג לתוכן הראשי</a>
 <header class="top">
   <h1><a href="index.html" style="text-decoration:none;color:inherit">Route<span>Wise</span></a></h1>
@@ -26,6 +26,17 @@
   </div>
   <div class="row"><span class="hint" style="margin:0" id="meName"></span><button type="button" id="logoutBtn">יציאה</button></div>
 </header>
+<!-- the round's steps, in order; manager.js marks each one done, open or not yet available -->
+<nav class="steps" id="stepNav" aria-label="שלבי הסבב">
+  <a href="#secUpload" data-step="upload"><span class="n">1</span>העלאה</a>
+  <a href="#secValidation" data-step="validation"><span class="n">2</span>תקינות</a>
+  <a href="#secCriteria" data-step="criteria"><span class="n">3</span>משקלים</a>
+  <a href="#secRanking" data-step="ranking"><span class="n">4</span>דירוג</a>
+  <a href="#secAssign" data-step="assign"><span class="n">5</span>שיבוץ ואישור</a>
+  <a href="#secLive" data-step="live"><span class="n">6</span>מעקב</a>
+  <a href="#secReport" data-step="report"><span class="n">7</span>דוח ומדדים</a>
+  <a href="#secTeam" data-step="team" class="team-link">צוות</a>
+</nav>
 <main id="main" tabindex="-1">
 
 <section class="card" id="secUpload">
@@ -41,17 +52,21 @@
 
 <div id="roundArea" class="hidden">
 
-<section class="card" id="secManage">
-  <h2>ניהול הסבב</h2>
-  <p class="hint" id="manageStatus" style="margin-bottom:10px"></p>
-  <div class="row">
+<section class="card round-head" id="secManage" aria-labelledby="roundTitle">
+  <div class="round-id">
+    <span class="eyebrow">הסבב הנבחר</span>
+    <div class="round-name"><h2 id="roundTitle"></h2><span class="chip" id="roundChip"></span></div>
+    <p class="hint" id="manageStatus"></p>
+  </div>
+  <div class="round-facts" id="roundFacts"></div>
+  <div class="round-actions">
     <button type="button" id="duplicateBtn" title="סבב חדש עם אותם נכסים, משקלים ושיבוץ, עדיין לא מאושר">שכפול הסבב</button>
     <button type="button" id="archiveBtn"></button>
     <button type="button" id="deleteBtn" class="danger">מחיקת הסבב</button>
   </div>
 </section>
 
-<section class="card">
+<section class="card" id="secValidation">
   <h2><span class="num">2</span>בדיקת תקינות</h2>
   <p class="hint">שורות עם שגיאה לא נכנסות למסלול. אזהרות נכנסות, עם ערך חסר בעמודה הבעייתית.</p>
   <div class="row" id="valSummary"></div>
@@ -60,7 +75,7 @@
   </div>
 </section>
 
-<section class="card">
+<section class="card" id="secCriteria">
   <h2><span class="num">3</span>קריטריונים ומשקלים</h2>
   <p class="hint">
     הציון הוא <b>הכנסה צפויה = סיכוי לפער × סכום אם יימצא פער</b>.
@@ -77,7 +92,7 @@
   </div>
 </section>
 
-<section class="card">
+<section class="card" id="secRanking">
   <h2><span class="num">4</span>דירוג הנכסים</h2>
   <p class="hint">לחיצה על שורה מציגה למה הנכס קיבל את הציון שלו.</p>
   <div class="row" style="margin-bottom:10px">
@@ -95,16 +110,19 @@
   </div>
 </section>
 
-<section class="card">
+<section class="card" id="secAssign">
   <h2><span class="num">5</span>שיבוץ ואישור</h2>
   <p class="hint">הזינו את השיבוץ שנקבע באגף: איזה סוקר יוצא לאיזו שכונה. אחרי האישור כל סוקר יקבל את מסלול השכונה שלו, והמסלול ייבנה מהמיקום שלו כשיפתח אותו.</p>
   <table>
     <thead><tr><th>שכונה</th><th class="num">נכסים</th><th class="num">ערך צפוי כולל ₪</th><th>סוקר</th></tr></thead>
     <tbody id="assignBody"></tbody>
   </table>
-  <div class="row" style="margin-top:12px">
-    <button id="saveAssignBtn">שמירת שיבוץ</button>
-    <button class="primary" id="approveBtn">אישור הדירוג ושליחת המסלולים</button>
+  <div class="approve-bar">
+    <p>אחרי האישור המשקלים והשיבוץ ננעלים, וכל סוקר מקבל את המסלול של השכונה שלו.</p>
+    <div class="row">
+      <button id="saveAssignBtn">שמירת שיבוץ</button>
+      <button class="primary" id="approveBtn">אישור הדירוג ושליחת המסלולים</button>
+    </div>
   </div>
 </section>
 
@@ -141,14 +159,19 @@
     <a id="csvLink" class="button" href="#">הורדת CSV</a>
     <a id="metricsCsvLink" class="button" href="#">הורדת מדדים (CSV)</a>
   </div>
-  <h3 style="margin:4px 0 8px">מדדי הצלחה</h3>
-  <p class="hint">אחרי "בוצע" הסוקר עונה "נמצא פער? כן / לא". את סכום החוב ואת מספר הביקורים בפועל מזינים כאן, לפי טופסי הנייר.</p>
-  <div class="row" id="metricsSummary" style="margin-bottom:14px"></div>
+  <div class="metrics">
+    <h3>מדדי הצלחה</h3>
+    <p class="hint">אחרי "בוצע" הסוקר עונה "נמצא פער? כן / לא". את סכום החוב ואת מספר הביקורים בפועל מזינים כאן, לפי טופסי הנייר.</p>
+    <div class="row" id="metricsSummary"></div>
+  </div>
   <div id="reportBody"></div>
 </section>
 
 </div>
 
+<section class="team" id="secTeam" aria-labelledby="teamTitle">
+<h2 class="team-title" id="teamTitle">צוות ומשתמשים</h2>
+<div class="team-grid">
 <section class="card" id="secSurveyors">
   <h2>סוקרי שטח</h2>
   <p class="hint">הסוקרים שאפשר לשבץ לשכונות. סוקר שעזב משביתים: ההיסטוריה שלו נשמרת, אבל אי אפשר לשבץ אותו לסבבים חדשים. מחיקה אפשרית רק לסוקר שעוד לא היה בשימוש.</p>
@@ -177,6 +200,8 @@
   <div class="scroll" style="margin-top:12px">
     <table><thead><tr><th>שם מלא</th><th>שם משתמש</th><th>תפקיד</th><th>מצב</th><th></th></tr></thead><tbody id="usersBody"></tbody></table>
   </div>
+</section>
+</div>
 </section>
 </main>
 <div class="toast" id="toast"></div>
