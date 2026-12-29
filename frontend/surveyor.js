@@ -262,7 +262,7 @@ function renderMap() {
     L.marker([s.lat, s.lon], { icon: numIcon(s.status === "done" ? "✓" : "✕", s.status), zIndexOffset: -2000 }).addTo(S.layer);
     pts.push([s.lat, s.lon]);
   });
-  L.polyline(line, { color: "#1f5fbf", weight: 3, opacity: 0.6, dashArray: "6 6" }).addTo(S.layer);
+  L.polyline(line, { color: cssColor("brand"), weight: 3, opacity: 0.6, dashArray: "6 6" }).addTo(S.layer);
   if (!S.fitted && pts.length) { S.map.fitBounds([start, ...pts], { padding: [24, 24] }); S.fitted = true; }
   setTimeout(() => S.map.invalidateSize(), 30);
 }

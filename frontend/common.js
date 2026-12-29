@@ -63,6 +63,9 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const serverDate = (iso) => new Date(/(Z|[+-]\d\d:\d\d)$/.test(iso) ? iso : iso + "Z");
 const fmtTime = (iso) => (iso ? serverDate(iso).toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Jerusalem" }) : "");
 
+// A design color from style.css (":root"), for the maps, which are drawn by script. Follows high contrast too.
+const cssColor = (name) => getComputedStyle(document.documentElement).getPropertyValue("--" + name).trim();
+
 function osmLayer() {
   return L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19, attribution: "&copy; OpenStreetMap",

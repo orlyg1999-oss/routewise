@@ -158,4 +158,14 @@ class ScreenBrowser:
                     return browser.has_result.set()
                 self.real_api("POST")
 
+            # the manager screen also saves with PUT, PATCH and DELETE (weights, assignments, surveyors, rounds)
+            def do_PUT(self):
+                self.real_api("PUT")
+
+            def do_PATCH(self):
+                self.real_api("PATCH")
+
+            def do_DELETE(self):
+                self.real_api("DELETE")
+
         return Handler

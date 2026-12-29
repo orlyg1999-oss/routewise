@@ -298,7 +298,7 @@ function renderRankMap() {
   const pts = [];
   visibleRanking().forEach((p) => {
     const r = 4 + 10 * Math.sqrt((p.score || 0) / maxScore);
-    L.circleMarker([p.lat, p.lon], { radius: r, color: "#1f5fbf", weight: 1, fillOpacity: 0.45 })
+    L.circleMarker([p.lat, p.lon], { radius: r, color: cssColor("brand"), weight: 1, fillOpacity: 0.45 })
       .bindTooltip(`#${p.rank} ${esc(p.address)}<br>${money(p.score)}`, { direction: "top" })
       .on("click", () => { state.openRow = p.id; renderRanking(); })
       .addTo(state.markers);
@@ -365,7 +365,7 @@ const LIVE_MS = 15000;
 const LIVE_STATUS = {
   active: ["בעבודה", "ok"], idle: ["אין עדכון", "warn"], finished: ["סיים", "ok"], not_opened: ["טרם נפתח", "muted"],
 };
-const STOP_COLOR = { pending: "#1f5fbf", done: "#1a7f4b", not_done: "#98a2b3" };
+const STOP_COLOR = { pending: "brand", done: "ok", not_done: "pending" }; // names of colors in style.css
 const live = { timer: null, paused: false, map: null, layer: null, fitted: false, round: null, last: null };
 
 function startLive() {
@@ -450,7 +450,7 @@ function renderLiveMap(stops) {
   // draw closed stops first so pending ones (and the next stop) stay on top
   const order = { done: 0, not_done: 0, pending: 1 };
   [...stops].sort((a, b) => order[a.status] - order[b.status] || a.is_next - b.is_next).forEach((s) => {
-    const color = s.is_next ? "#e0731a" : STOP_COLOR[s.status];
+    const color = cssColor(s.is_next ? "next" : STOP_COLOR[s.status]);
     const status = s.is_next ? "הנכס הבא" : STATUS[s.status][0];
     L.circleMarker([s.lat, s.lon], { radius: s.is_next ? 9 : 6, color: "#fff", weight: 1.5, fillColor: color, fillOpacity: 0.9 })
       .bindTooltip(`${esc(s.address)}<br>${status}${s.reason_label ? ` · ${esc(s.reason_label)}` : ""}${s.status !== "pending" ? `<br>${fmtTime(s.updated_at)}` : ""}`, { direction: "top" })
