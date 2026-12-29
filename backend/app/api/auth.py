@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from ..auth import (COOKIE, LOCK_MINUTES, MAX_FAILED_LOGINS, MIN_PASSWORD, ROLES, SESSION_HOURS,
                     authenticate, clear_failed_logins, current_user, end_session, end_user_sessions,
                     hash_password, lock_seconds_left, public_user, record_failed_login, require_manager,
-                    start_session, _utc)
+                    start_session, surveyor_deactivated, _utc)
 from ..db import get_conn
 
 router = APIRouter(prefix="/api")
@@ -109,16 +109,22 @@ def _locked_message(seconds: int) -> str:
 @router.post("/auth/login")
 def login(body: LoginIn, response: Response):
     # Raise only after the `with` block: an exception inside it rolls back, and the failure count must be saved.
+    deactivated = False
     with get_conn() as conn:
         locked = lock_seconds_left(conn, body.username)
         if not locked:
             u = authenticate(conn, body.username, body.password)
+            deactivated = bool(u) and surveyor_deactivated(conn, u)
             if u:
                 clear_failed_logins(conn, body.username)
+            if u and not deactivated:
                 _set_cookie(response, start_session(conn, u["id"]))
                 return public_user(u)
-            failures = record_failed_login(conn, body.username)
-            locked = lock_seconds_left(conn, body.username)
+            if not deactivated:
+                failures = record_failed_login(conn, body.username)
+                locked = lock_seconds_left(conn, body.username)
+    if deactivated:  # said only after the right password, so it reveals nothing to someone guessing
+        raise HTTPException(403, "הסוקר מושבת במערכת, ולכן אי אפשר להיכנס. לפרטים אפשר לפנות למנהל השומה")
     if locked:
         raise HTTPException(429, _locked_message(locked), headers={"Retry-After": str(locked)})
     left = MAX_FAILED_LOGINS - failures
@@ -147,12 +153,13 @@ def me(user: dict = Depends(current_user)):
 @router.get("/users")
 def list_users(_: dict = Depends(require_manager)):
     with get_conn() as conn:
-        rows = conn.execute("""SELECT u.*, s.name AS surveyor_name, a.locked_until FROM users u
+        rows = conn.execute("""SELECT u.*, s.name AS surveyor_name, s.active AS surveyor_active, a.locked_until FROM users u
                                LEFT JOIN surveyors s ON s.id = u.surveyor_id
                                LEFT JOIN login_attempts a ON a.username = u.username
                                ORDER BY u.role, u.full_name""").fetchall()
         now = _utc()
         return [{**public_user(r), "surveyor_name": r["surveyor_name"],
+                 "surveyor_inactive": r["surveyor_id"] is not None and not r["surveyor_active"],
                  "locked": bool(r["locked_until"] and r["locked_until"] > now)} for r in rows]
 
 
