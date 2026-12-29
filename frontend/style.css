@@ -1,81 +1,69 @@
-/* "Jerusalem stone", classic and gentle: the light colors of the city's stone walls, the blue of its ceramic street tiles and olive green.
-   Change the look through these tokens. Text on every background here is at least 4.5:1 (tests/test_design.py). */
 :root {
-  --bg: #f6f0e5;          /* the wall */
-  --card: #fffdf9;        /* a freshly cut stone */
-  --soft: #faf5eb;        /* table heads, quiet areas inside a card */
-  --ink: #382c22;
-  --muted: #6b5c4d;
-  --line: #e7dcc8;
-  --line-strong: #97866f; /* edges of fields and buttons */
-  --brand: #2f5b76;       /* ceramic blue: navigation and main actions */
+  /* Text colors, and white on every filled color, are at least 4.5:1 (WCAG AA); tests/test_design.py checks it. */
+  --bg: #f4f2ec;            /* Jerusalem stone */
+  --card: #ffffff;
+  --soft: #faf8f3;          /* table heads, quiet areas */
+  --ink: #152733;
+  --muted: #56646e;
+  --line: #dfdbd0;          /* separators */
+  --line-strong: #858c8d;       /* borders of buttons and inputs, 3:1 */
+  --brand: #0b5c73;
+  --brand-dark: #084456;
   --brand-ink: #ffffff;
-  --ok: #55682f;          /* olive: done */
-  --ok-bg: #f0f3e3;
-  --warn: #7d5412;
-  --warn-bg: #fbf1d9;
-  --bad: #97382b;
-  --bad-bg: #f9eae4;
-  --info-bg: #e8eff2;
-  --next: #a34f28;        /* clay: the next property */
-  --pending: #7a6c5e;
-  --radius: 6px;
-  --font: "Assistant", "Segoe UI", Arial, sans-serif;
-  --font-display: "Frank Ruhl Libre", "David", "Times New Roman", serif;
-  /* rows of cut stone, drawn once here and used on the header's edge and behind the login gate */
-  --stones: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='144'%3E%3Cpath fill='%23ebe1cf' d='M0 0h360v144H0z'/%3E%3Cg fill='%23f7f1e6'%3E%3Cpath d='M1 1h117v46H1zM121 1h77v46h-77zM201 1h158v46H201zM1 97h157v46H1zM161 97h77v46h-77zM241 97h118v46H241z'/%3E%3C/g%3E%3Cg fill='%23f4ecde'%3E%3Cpath d='M-1 49h59v46H-1zM61 49h137v46H61zM201 49h77v46h-77zM281 49h80v46h-80z'/%3E%3C/g%3E%3C/svg%3E");
+  --ok: #17734a;
+  --ok-bg: #e6f4ec;
+  --warn: #865300;
+  --warn-bg: #fff4dc;
+  --bad: #b42318;
+  --bad-bg: #fdecea;
+  --info-bg: #e4f0f3;
+  --next: #b84a0b;
+  --pending: #5f6f7a;
+  --radius: 14px;
 }
 * { box-sizing: border-box; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
-  font-family: var(--font); font-size: 16px; line-height: 1.45;
+  font-family: "Segoe UI", "Rubik", Arial, sans-serif; font-size: 16px; line-height: 1.45;
 }
-h1, h2, h3 { font-family: var(--font-display); font-weight: 500; }
 header.top {
-  position: relative; background: var(--card); margin-bottom: 12px;
+  background: var(--card); border-top: 4px solid var(--brand); border-bottom: 1px solid var(--line);
   padding: 12px 20px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
 }
-/* a row of cut stone along the bottom of the header */
-header.top::after {
-  content: ""; position: absolute; inset-inline: 0; top: 100%; height: 7px;
-  background: var(--stones) 0 -24px / 120px 48px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
-}
-/* a little greenery on the stone, as in the lanes of the German Colony (decoration only) */
-header.top::before {
-  content: ""; position: absolute; left: 0; top: calc(100% - 15px); width: 190px; height: 28px; z-index: 1;
-  background: url("vine-top.svg") left top / 190px 28px no-repeat; pointer-events: none;
-}
-html.high-contrast header.top::before { display: none; }
-header.top h1 { font-size: 25px; margin: 0; }
+header.top h1 { font-size: 22px; font-weight: 800; letter-spacing: -.01em; margin: 0; }
 header.top h1 span { color: var(--brand); }
 header.top .sub { color: var(--muted); font-size: 14px; }
 main { max-width: 1180px; margin: 0 auto; padding: 16px; }
 section.card {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-  padding: 16px 18px; margin-bottom: 16px;
+  padding: 18px 20px; margin-bottom: 16px;
 }
-section.card h2 { font-size: 21px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+section.card h2 { font-size: 18px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
 section.card h2 .num {
   background: var(--brand); color: var(--brand-ink); width: 24px; height: 24px; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center; font-size: 13px;
 }
 .hint { color: var(--muted); font-size: 13.5px; margin: 0 0 12px; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-label.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+label.field { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
 input, select, button { font: inherit; }
-input[type=text], input[type=search], input[type=number], input[type=password], select {
-  border: 1px solid var(--line-strong); border-radius: 5px; min-height: 40px; padding: 7px 9px; background: #fff; color: var(--ink);
+input[type=text], input[type=password], input[type=search], input[type=number], select {
+  border: 1px solid var(--line-strong); border-radius: 10px; padding: 7px 11px; min-height: 40px;
+  background: #fff; color: var(--ink); font-weight: 400;
 }
 input[type=number] { width: 80px; }
-button {
-  border: 1px solid var(--line-strong); background: var(--card); color: var(--ink); border-radius: 5px;
-  padding: 8px 14px; min-height: 40px; font-weight: 600; cursor: pointer;
+button, a.button {
+  border: 1px solid var(--line-strong); background: #fff; color: var(--ink); border-radius: 10px;
+  padding: 7px 15px; min-height: 40px; font-weight: 600; cursor: pointer;
+  transition: background-color .15s, border-color .15s;
 }
-button:hover { background: var(--soft); }
+button:hover:not(:disabled), a.button:hover { background: var(--info-bg); border-color: var(--brand); }
+button:active:not(:disabled) { transform: translateY(1px); }
+td button { min-height: 34px; padding: 4px 11px; font-size: 13.5px; }
 button.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
-button.primary:hover { background: var(--brand); filter: brightness(1.15); }
+button.primary:hover:not(:disabled) { background: var(--brand-dark); border-color: var(--brand-dark); }
 button.danger { color: var(--bad); border-color: var(--bad); }
-button.danger:hover { background: var(--bad-bg); }
+button.danger:hover:not(:disabled) { border-color: var(--bad); background: var(--bad-bg); }
 button:disabled { opacity: .5; cursor: default; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: right; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -127,7 +115,7 @@ tr.clickable:hover td { background: var(--soft); }
 }
 .toast.error { background: var(--bad); }
 .stat { display: flex; flex-direction: column; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; min-width: 110px; }
-.stat b { font-weight: 700; font-size: 24px; line-height: 1.2; }
+.stat b { font-size: 20px; }
 .stat span { color: var(--muted); font-size: 12.5px; }
 .hidden { display: none !important; }
 .locked-note { background: var(--warn-bg); color: var(--warn); padding: 8px 12px; border-radius: 8px; font-size: 14px; margin-bottom: 10px; }
@@ -151,14 +139,13 @@ a { color: var(--brand); }
 /* High contrast: darker text, solid borders, no faded rows. Ratios are >= 7:1 on white. */
 html.high-contrast {
   --bg: #ffffff;
-  --card: #ffffff;
-  --soft: #ffffff;
-  --stones: none;
-  --line-strong: #000000;
   --ink: #000000;
   --muted: #1d2330;
+  --soft: #ffffff;
   --line: #1d2330;
-  --brand: #0b3d91;
+  --line-strong: #000000;
+  --brand: #0a4254;
+  --brand-dark: #000000;
   --ok: #0b5130;
   --ok-bg: #ffffff;
   --warn: #5c3a00;
@@ -187,10 +174,10 @@ html.large-text th { font-size: 16px; }
 html.large-text .chip { font-size: 15px; }
 html.large-text .toast { font-size: 18px; }
 html.large-text .breakdown { font-size: 16.5px; }
-html.large-text header.top h1 { font-size: 27px; }
+html.large-text header.top h1 { font-size: 24px; }
 html.large-text header.top .sub { font-size: 17px; }
-html.large-text section.card h2 { font-size: 24px; }
-html.large-text .stat b { font-size: 29px; }
+html.large-text section.card h2 { font-size: 21px; }
+html.large-text .stat b { font-size: 24px; }
 html.large-text .stat span { font-size: 15px; }
 
 /* ---------- keyboard accessibility (IS 5568 / WCAG 2.4.1, 2.4.7) ---------- */
@@ -211,11 +198,7 @@ main:focus { outline: none; }
 .skip-link:focus { top: 12px; }
 
 /* A link that looks like a button (instead of nesting <button> inside <a>). */
-a.button {
-  display: inline-block; border: 1px solid var(--line-strong); background: var(--card); color: var(--ink); border-radius: 5px;
-  padding: 8px 14px; font-weight: 600; text-decoration: none;
-}
-a.button:hover { background: var(--soft); }
+a.button { display: inline-flex; align-items: center; text-decoration: none; }
 
 /* Printable route (surveyor screen, "הדפסת המסלול"): an A4 right-to-left sheet. The sheet is built by
    print-route.js; only while body.print-route is set does printing hide the app and show the sheet. */
