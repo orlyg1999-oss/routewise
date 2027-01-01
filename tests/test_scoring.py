@@ -43,3 +43,13 @@ def test_invert_and_missing_values():
 def test_default_roles():
     c = {x["name"]: x["role"] for x in default_criteria(["חוב פוטנציאלי שנתי (₪)", "פניות ותלונות", "שטח רשום"])}
     assert c == {"חוב פוטנציאלי שנתי (₪)": "amount", "פניות ותלונות": "prob", "שטח רשום": "ignore"}
+
+
+def test_a_criterion_with_one_value_everywhere_adds_nothing():
+    """Inverted, it used to give every property the full probability."""
+    props = [{"id": 1, "values": {"same": 7, "x": 0, "debt": 10}}, {"id": 2, "values": {"same": 7, "x": 5, "debt": 10}}]
+    for invert in (False, True):
+        crit = [{"name": "same", "role": "prob", "weight": 1, "invert": invert},
+                {"name": "x", "role": "prob", "weight": 1}, {"name": "debt", "role": "amount", "weight": 1}]
+        res = {r["id"]: r["prob"] for r in score_properties(props, crit)}
+        assert res == {1: 0.0, 2: 0.5}

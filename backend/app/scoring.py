@@ -49,8 +49,9 @@ def score_properties(props: list[dict], criteria: list[dict]) -> list[dict]:
         for c in prob_c:
             v = p["values"].get(c["name"])
             lo, hi = ranges[c["name"]]
+            # the same value everywhere tells nothing about any property, so it adds 0, inverted or not
             norm = 0.0 if v is None or hi == lo else (v - lo) / (hi - lo)
-            if c.get("invert") and v is not None:
+            if c.get("invert") and v is not None and hi != lo:
                 norm = 1.0 - norm
             contrib = c["weight"] * norm / wsum
             prob += contrib
