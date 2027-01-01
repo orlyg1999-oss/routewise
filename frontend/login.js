@@ -24,6 +24,7 @@ $("setupForm").onsubmit = async (e) => {
   try {
     const user = await api("/api/auth/setup", { json: {
       username: f.get("username"), full_name: f.get("full_name"), password: f.get("password"),
+      setup_code: f.get("setup_code"),
     }, noRedirect: true });
     location.href = landing(user);
   } catch (err) { toast(err.message, true); }
@@ -34,7 +35,9 @@ $("setupForm").onsubmit = async (e) => {
     location.href = landing(await api("/api/auth/me", { noRedirect: true }));
     return;
   } catch {}
-  const { setup_needed } = await api("/api/auth/status");
+  const { setup_needed, setup_code_needed } = await api("/api/auth/status");
   $(setup_needed ? "setupCard" : "loginCard").classList.remove("hidden");
+  $("setupCode").classList.toggle("hidden", !setup_code_needed);
+  $("setupForm").elements.setup_code.required = !!setup_code_needed;
   (setup_needed ? $("setupForm") : $("loginForm")).querySelector("input").focus();
 })();

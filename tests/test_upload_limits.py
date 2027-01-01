@@ -1,6 +1,8 @@
 """Upload limits: a file that is too big gets a clear answer at once, before any row is processed."""
 import os
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 os.environ.setdefault("ROUTEWISE_DB", os.path.join(tempfile.mkdtemp(), "test.db"))
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "")
@@ -88,3 +90,27 @@ def test_csv_with_a_huge_cell_is_a_clear_400():
 def test_upload_limits_need_manager():
     c = TestClient(app)
     assert c.get("/api/upload-limits").status_code == 401
+
+
+def test_other_requests_are_answered_while_a_file_is_geocoded(monkeypatch):
+    """Geocoding used to run on the server's event loop, so everybody waited for one upload."""
+    started, finish = threading.Event(), threading.Event()
+
+    def slow(address):
+        started.set()
+        finish.wait(10)
+        return 31.77, 35.21
+
+    monkeypatch.setattr(geocode, "geocode", slow)
+    with TestClient(app) as c:  # one event loop for both requests, like the real server
+        as_manager(c)
+        with ThreadPoolExecutor(2) as pool:
+            upload = pool.submit(c.post, "/api/rounds", data={"name": "איטי"},
+                                 files={"file": ("slow.csv", csv_bytes(rows(1, with_location=False)))})
+            assert started.wait(5)
+            try:
+                assert pool.submit(c.get, "/health").result(timeout=3).status_code == 200
+                assert not upload.done()
+            finally:
+                finish.set()
+            assert upload.result(timeout=10).status_code == 200

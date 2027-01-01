@@ -1,6 +1,7 @@
 """Voice agent prototype (OpenAI Agents SDK voice pipeline).
 
-Standalone for now: it is not wired into the FastAPI app.
+An experiment, not part of the product: it is not wired into the FastAPI app, it is not in the PDR, and
+`get_weather` is the sample tool from the SDK's example.
 Requires `pip install -r requirements-voice.txt` and the OPENAI_API_KEY env var.
 
 Run: .venv/Scripts/python -m app.voice_agent

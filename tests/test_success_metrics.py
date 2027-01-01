@@ -316,3 +316,21 @@ def test_work_days_are_counted_in_israel_time():
                 "updated_at": ts}
     r = route_metrics([done("2026-12-01T22:30:00"), done("2026-12-02T08:00:00")], actual_visits=None)
     assert r["work_days"] == 1 and r["done_per_day"] == 2
+
+
+def test_csv_text_that_looks_like_a_formula_stays_text():
+    from app.api.manager import _csv_row
+    assert _csv_row(["=1+1", "+972", "-5", "@SUM(A1)", " =1+1", "\t=1+1"]) == \
+        ["'=1+1", "'+972", "'-5", "'@SUM(A1)", "' =1+1", "'\t=1+1"]
+    assert _csv_row(["עזה 5", "", 3, -2.5, None, "50%"]) == ["עזה 5", "", 3, -2.5, None, "50%"]
+
+    mgr = as_manager(TestClient(app))
+    data = "כתובת,שכונה,lat,lon,חוב\nעזה 1,=1+1,31.77,35.21,100\n".encode("utf-8")
+    rid = mgr.post("/api/rounds", data={"name": "נוסחה"}, files={"file": ("f.csv", data)}).json()["id"]
+    assert mgr.put(f"/api/rounds/{rid}/assignments", json={"=1+1": 1}).status_code == 200
+    assert mgr.post(f"/api/rounds/{rid}/approve").status_code == 200
+    route = next(r["id"] for r in mgr.get("/api/surveyor/1/routes").json()["routes"] if r["neighborhood"] == "=1+1")
+    assert mgr.post(f"/api/routes/{route}/open", json={}).status_code == 200
+    for name in ("report.csv", "metrics.csv"):
+        rows = list(csv.reader(io.StringIO(mgr.get(f"/api/rounds/{rid}/{name}").content.decode("utf-8-sig"))))
+        assert rows[1][0] == "'=1+1"
