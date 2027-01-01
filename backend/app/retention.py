@@ -1,6 +1,7 @@
 """Delete rounds with no activity for a given number of days, with everything that belongs to them.
 
-Not scheduled and with no default age: the team has not decided yet how long to keep rounds.
+The team decided to keep a round for 12 months after its last activity (--days 365).
+Not scheduled: deleting is permanent, so someone runs it by hand, after downloading the report CSV.
 Run inside backend/:
     python -m app.retention --days 365            # list what would be deleted; changes nothing
     python -m app.retention --days 365 --delete   # delete, permanently

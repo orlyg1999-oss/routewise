@@ -30,6 +30,7 @@ REFERENCES = [
     ("visit_events", "property_id", "properties"),
     ("users", "surveyor_id", "surveyors"),
     ("auth_tokens", "user_id", "users"),
+    ("known_devices", "user_id", "users"),
 ]
 
 

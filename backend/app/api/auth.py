@@ -1,13 +1,14 @@
 """Login, logout, first-run setup and user management (managers only)."""
+import hmac
 import os
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from ..auth import (COOKIE, LOCK_MINUTES, MAX_FAILED_LOGINS, MIN_PASSWORD, ROLES, SESSION_HOURS,
-                    authenticate, clear_failed_logins, current_user, end_session, end_user_sessions,
-                    hash_password, lock_seconds_left, public_user, record_failed_login, require_manager,
-                    start_session, surveyor_deactivated, _utc)
+from ..auth import (COOKIE, DEVICE_COOKIE, DEVICE_DAYS, LOCK_MINUTES, MAX_FAILED_LOGINS, MIN_PASSWORD, ROLES,
+                    SESSION_HOURS, attempts_key, authenticate, clear_failed_logins, current_user, end_session,
+                    end_user_sessions, hash_password, lock_seconds_left, public_user, record_failed_login,
+                    remember_device, require_manager, reset_login_guard, start_session, surveyor_deactivated, _utc)
 from ..db import get_conn
 
 router = APIRouter(prefix="/api")
@@ -23,6 +24,15 @@ def secure_cookie(env) -> bool:
 SECURE_COOKIE = secure_cookie(os.environ)
 
 
+def setup_code(env) -> str | None:
+    """The code that creating the first manager requires (ROUTEWISE_SETUP_CODE), so that a stranger who finds a
+    new site first can't take it over. None: no code needed (localhost). "" : on Railway, but not set yet."""
+    return env.get("ROUTEWISE_SETUP_CODE", "").strip() or ("" if env.get("RAILWAY_ENVIRONMENT_NAME") else None)
+
+
+SETUP_CODE = setup_code(os.environ)
+
+
 class LoginIn(BaseModel):
     username: str
     password: str
@@ -36,6 +46,10 @@ class NewUserIn(BaseModel):
     surveyor_id: int | None = None
 
 
+class SetupIn(NewUserIn):
+    setup_code: str = ""
+
+
 class UserPatch(BaseModel):
     active: bool | None = None
     password: str | None = None
@@ -44,6 +58,14 @@ class UserPatch(BaseModel):
 def _set_cookie(response: Response, token: str) -> None:
     response.set_cookie(COOKIE, token, max_age=SESSION_HOURS * 3600, httponly=True,
                         samesite="lax", secure=SECURE_COOKIE, path="/")
+
+
+def _log_in(conn, request: Request, response: Response, user) -> None:
+    _set_cookie(response, start_session(conn, user["id"]))
+    device = remember_device(conn, user, request.cookies.get(DEVICE_COOKIE))
+    if device:
+        response.set_cookie(DEVICE_COOKIE, device, max_age=DEVICE_DAYS * 86400, httponly=True,
+                            samesite="lax", secure=SECURE_COOKIE, path="/api/auth")
 
 
 def _user_count(conn) -> int:
@@ -86,17 +108,21 @@ def _create_user(conn, body: NewUserIn) -> dict:
 @router.get("/auth/status")
 def auth_status():
     with get_conn() as conn:
-        return {"setup_needed": _user_count(conn) == 0}
+        return {"setup_needed": _user_count(conn) == 0, "setup_code_needed": SETUP_CODE is not None}
 
 
 @router.post("/auth/setup")
-def setup_first_manager(body: NewUserIn, response: Response):
-    """Create the first manager account. Works only while there are no users at all."""
+def setup_first_manager(body: SetupIn, request: Request, response: Response):
+    """Create the first manager account. Works only while there are no users at all, and on Railway with the code."""
     with get_conn() as conn:
         if _user_count(conn) > 0:
             raise HTTPException(409, "המערכת כבר הוגדרה")
+        if SETUP_CODE == "":
+            raise HTTPException(403, "כדי ליצור את המנהל הראשון צריך להגדיר בשרת את ROUTEWISE_SETUP_CODE")
+        if SETUP_CODE and not hmac.compare_digest(body.setup_code.strip().encode(), SETUP_CODE.encode()):
+            raise HTTPException(403, "קוד ההקמה שגוי")
         user = _create_user(conn, NewUserIn(**{**body.model_dump(), "role": "manager", "surveyor_id": None}))
-        _set_cookie(response, start_session(conn, user["id"]))
+        _log_in(conn, request, response, user)
     return user
 
 
@@ -107,22 +133,23 @@ def _locked_message(seconds: int) -> str:
 
 
 @router.post("/auth/login")
-def login(body: LoginIn, response: Response):
+def login(body: LoginIn, request: Request, response: Response):
     # Raise only after the `with` block: an exception inside it rolls back, and the failure count must be saved.
     deactivated = False
     with get_conn() as conn:
-        locked = lock_seconds_left(conn, body.username)
+        key = attempts_key(conn, body.username, request.cookies.get(DEVICE_COOKIE))
+        locked = lock_seconds_left(conn, key)
         if not locked:
             u = authenticate(conn, body.username, body.password)
             deactivated = bool(u) and surveyor_deactivated(conn, u)
             if u:
-                clear_failed_logins(conn, body.username)
+                clear_failed_logins(conn, key)
             if u and not deactivated:
-                _set_cookie(response, start_session(conn, u["id"]))
+                _log_in(conn, request, response, u)
                 return public_user(u)
             if not deactivated:
-                failures = record_failed_login(conn, body.username)
-                locked = lock_seconds_left(conn, body.username)
+                failures = record_failed_login(conn, key)
+                locked = lock_seconds_left(conn, key)
     if deactivated:  # said only after the right password, so it reveals nothing to someone guessing
         raise HTTPException(403, "הסוקר מושבת במערכת, ולכן אי אפשר להיכנס. לפרטים אפשר לפנות למנהל השומה")
     if locked:
@@ -184,7 +211,7 @@ def update_user(uid: int, body: UserPatch, me: dict = Depends(require_manager)):
         if body.password is not None:
             _check_password(body.password)
             conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(body.password), uid))
-            clear_failed_logins(conn, u["username"])  # a password reset also lifts a lockout
+            reset_login_guard(conn, u)  # a password reset also lifts a lockout
             if uid != me["id"]:
                 end_user_sessions(conn, uid)
         return public_user(conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone())

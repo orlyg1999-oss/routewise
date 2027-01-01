@@ -131,9 +131,10 @@ def get_upload_limits():
 
 
 @router.post("/rounds")
-async def create_round(name: str = Form(...), file: UploadFile = File(...)):
+def create_round(name: str = Form(...), file: UploadFile = File(...)):
+    # A plain `def`, so it runs in a worker thread: geocoding can take minutes and must not hold up other requests.
     max_bytes = MAX_UPLOAD_MB * 1024 * 1024
-    content = await file.read(max_bytes + 1)
+    content = file.file.read(max_bytes + 1)
     if len(content) > max_bytes:
         raise HTTPException(413, f"הקובץ גדול מדי. הגודל המקסימלי הוא {MAX_UPLOAD_MB}MB. "
                                  "כדאי לפצל אותו לכמה סבבים, למשל לפי שכונה")
@@ -511,11 +512,17 @@ def report_csv(rid: int):
     status = {"done": "בוצע", "not_done": "לא בוצע", "pending": "ממתין"}
     for rt in rep["routes"]:
         for s in rt["stops"]:
-            w.writerow([rt["neighborhood"], rt["surveyor"], s["planned_seq"], s["ext_id"], s["address"], s["rank"],
+            w.writerow(_csv_row([rt["neighborhood"], rt["surveyor"], s["planned_seq"], s["ext_id"], s["address"], s["rank"],
                         s["score"], status.get(s["status"], s["status"]), s["reason_label"] or "", s["skips"],
                         israel_text(s["updated_at"]) if s["status"] != "pending" else "",
-                        _gap_label(s), "" if s["debt_amount"] is None else s["debt_amount"]])
+                        _gap_label(s), "" if s["debt_amount"] is None else s["debt_amount"]]))
     return _csv_response(buf, f"routewise-report-{rid}.csv")
+
+
+def _csv_row(values: list) -> list:
+    """Uploaded text such as an address may start with = + - @, which Excel would run as a formula.
+    A leading apostrophe makes it plain text. Numbers are left as they are."""
+    return ["'" + v if isinstance(v, str) and v.lstrip()[:1] in ("=", "+", "-", "@") else v for v in values]
 
 
 def _gap_label(s: dict) -> str:
@@ -543,9 +550,9 @@ def metrics_csv(rid: int):
                 "לא נענה", "חובות חדשים (₪)", "חוב ליום עבודה (₪)", "ממתינים לסכום", "ביקורים בפועל (טפסים)",
                 "שיעור אימוץ"])
     for r in rep["routes"]:
-        w.writerow([r["neighborhood"], r["surveyor"], r["work_days"], r["done"], num(r["done_per_day"]),
+        w.writerow(_csv_row([r["neighborhood"], r["surveyor"], r["work_days"], r["done"], num(r["done_per_day"]),
                     r["gaps_yes"], r["gaps_no"], r["gaps_unanswered"], r["debt_total"], num(r["debt_per_day"]),
-                    r["debt_missing"], num(r["actual_visits"]), pct(r["adoption"])])
+                    r["debt_missing"], num(r["actual_visits"]), pct(r["adoption"])]))
     m = rep["metrics"]
     w.writerow(["סה\"כ", "", m["surveyor_days"], sum(r["done"] for r in rep["routes"]), num(m["visits_per_surveyor_day"]),
                 m["gaps_yes"], m["gaps_no"], m["gaps_unanswered"], m["debt_total"], num(m["debt_per_surveyor_day"]),

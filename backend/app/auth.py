@@ -20,6 +20,10 @@ MIN_PASSWORD = 8
 # Brute-force guard: after this many failed logins in a row, the username is locked for LOCK_MINUTES.
 MAX_FAILED_LOGINS = 5
 LOCK_MINUTES = 15
+# A browser that has logged in before is counted on its own, so nobody can lock a user out of their own
+# computer by failing on purpose from somewhere else.
+DEVICE_COOKIE = "rw_device"
+DEVICE_DAYS = 90
 
 _UTC_FMT = "%Y-%m-%dT%H:%M:%S"
 
@@ -86,8 +90,41 @@ def _norm(username: str) -> str:
     return username.strip().lower()
 
 
+def _device_known(conn, username: str, device: str | None) -> bool:
+    return bool(device) and conn.execute(
+        """SELECT 1 AS ok FROM known_devices d JOIN users u ON u.id = d.user_id
+           WHERE d.token_hash = ? AND u.username = ? AND d.expires_at > ?""",
+        (_token_hash(device), _norm(username), _utc())).fetchone() is not None
+
+
+def attempts_key(conn, username: str, device: str | None) -> str:
+    """Under which name failed logins are counted: the username, or the username on this known browser."""
+    name = _norm(username)
+    return f"{name}|{_token_hash(device)}" if _device_known(conn, name, device) else name
+
+
+def remember_device(conn, user, device: str | None) -> str | None:
+    """After a successful login: a new token for the device cookie, or None if this browser is already known."""
+    if _device_known(conn, user["username"], device):
+        return None
+    now = datetime.now(timezone.utc)
+    conn.execute("DELETE FROM known_devices WHERE expires_at < ?", (_utc(now),))
+    token = secrets.token_urlsafe(32)
+    conn.execute("INSERT INTO known_devices(token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+                 (_token_hash(token), user["id"], _utc(now + timedelta(days=DEVICE_DAYS))))
+    return token
+
+
+def reset_login_guard(conn, user) -> None:
+    """After a password reset: lift every lock of this user and forget their known browsers."""
+    name = _norm(user["username"])
+    conn.execute("DELETE FROM login_attempts WHERE username = ? OR substr(username, 1, ?) = ?",
+                 (name, len(name) + 1, name + "|"))
+    conn.execute("DELETE FROM known_devices WHERE user_id = ?", (user["id"],))
+
+
 def lock_seconds_left(conn, username: str) -> int:
-    """How long this username is still locked out of login (0 = not locked)."""
+    """How long this name (see attempts_key) is still locked out of login (0 = not locked)."""
     row = conn.execute("SELECT locked_until FROM login_attempts WHERE username = ?", (_norm(username),)).fetchone()
     if not row or not row["locked_until"]:
         return 0

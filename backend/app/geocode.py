@@ -2,6 +2,7 @@
 
 Uses OpenStreetMap Nominatim (max 1 request/second, results cached in the `geocache` table).
 """
+import threading
 import time
 
 import httpx
@@ -11,6 +12,7 @@ from .db import get_conn
 NOMINATIM = "https://nominatim.openstreetmap.org/search"
 USER_AGENT = "RouteWise-prototype/0.1"
 _last_call = [0.0]
+_turn = threading.Lock()  # uploads run in parallel threads and share the 1 request/second
 
 
 def geocode(address: str) -> tuple[float, float] | None:
@@ -18,10 +20,11 @@ def geocode(address: str) -> tuple[float, float] | None:
         row = conn.execute("SELECT lat, lon FROM geocache WHERE address = ?", (address,)).fetchone()
         if row:
             return (row["lat"], row["lon"]) if row["lat"] is not None else None
-    wait = 1.0 - (time.time() - _last_call[0])
-    if wait > 0:
-        time.sleep(wait)
-    _last_call[0] = time.time()
+    with _turn:
+        wait = 1.0 - (time.time() - _last_call[0])
+        if wait > 0:
+            time.sleep(wait)
+        _last_call[0] = time.time()
     try:
         r = httpx.get(NOMINATIM, params={"q": address, "format": "json", "limit": 1, "countrycodes": "il"},
                       headers={"User-Agent": USER_AGENT}, timeout=10)
